@@ -527,7 +527,8 @@ printf '%s' "$code"
     def run_checks(self, unhealthy, *calls, resolve=30, **stubs):
         env = {**os.environ, "PATH": f"{self.dir}:{os.environ['PATH']}", "STUB_UNHEALTHY": unhealthy,
                "STUB_SENT": str(self.sent), "HEALTH_STATE_DIR": str(self.dir / "state"),
-               "HEALTH_RESOLVE_MINUTES": str(resolve), "STUB_CURL_LOG": str(self.dir / "curl.log"),
+               "HEALTH_RESOLVE_MINUTES": str(resolve), "HEALTH_UPDATE_STAMP": str(self.dir / "no-update-stamp"),
+               "STUB_CURL_LOG": str(self.dir / "curl.log"),
                "STUB_SLEPT": str(self.dir / "sleep.log"), "STUB_RESTARTING": "", "STUB_LABELS": "",
                "STUB_SICK_LABELS": "", "STUB_SITES": "", **stubs}
         script = self.checks + "\n".join(calls) + "\n"

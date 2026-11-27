@@ -7,7 +7,8 @@
 #                                только что появилось и что прошло; пинг monitor_healthcheck_url
 #   health-check.sh --summary  — раз в день (health-check-summary.timer): сводка в Telegram —
 #                                всё в порядке или список проблем; диски, нагрузка, память,
-#                                ошибки сайтов и баны CrowdSec за сутки, бэкап.
+#                                ошибки сайтов и баны CrowdSec за сутки, бэкап, напоминание
+#                                об обновлении (если update.yml не запускали больше недели).
 #                                Нет утренней сводки — сервер лежит
 # Та же проблема с другими числами (диск 85% → 86%) — не новая: сравнивается «что» без цифр.
 # Выросла до критичной — новая: в тексте появляется «КРИТИЧНО».
@@ -25,6 +26,7 @@ ACME={{ traefik_dir }}/acme/acme.json
 TRAEFIK_LOGS=${HEALTH_TRAEFIK_LOGS:-{{ traefik_dir }}/logs}   # журнал запросов Traefik: ошибки сайтов за сутки (--summary)
 PROJECTS=" {{ projects.keys() | sort | join(' ') }} "     # проекты сервера; пробелы по краям — для поиска " имя "
 UPDATE_CMD="sudo infra update"
+UPDATE_STAMP=${HEALTH_UPDATE_STAMP:-/var/lib/update-last-run}  # отметка последнего update.yml (напоминание в --summary)
 EVENTS=/var/log/infra.log                      # журнал событий: итог ночного бэкапа
 HOURLY="{{ hourly_backup_projects | join(' ') }}"   # проекты с частыми снимками (backup_hourly)
 HOURLY_LATE={{ [(backup_hourly_step | int) * 3, 60] | max }}   # минут без удачных частых снимков — тревога
@@ -484,13 +486,6 @@ check_backup_hourly() {
   fi
 }
 
-# Обновления ставит update.yml раз в неделю (ADMIN.md, «Регулярно») и оставляет отметку
-check_updates() {
-  if [ -n "$(find /var/lib/update-last-run -mtime +7 2>/dev/null)" ]; then
-    problem "update.yml не запускали с $(date -r /var/lib/update-last-run +%F): ждут обновления Docker, Postgres, Traefik, пакетов и перезагрузка. Запустите: $UPDATE_CMD"
-  fi
-}
-
 # ---------- Итог: список проблем, уведомления, сводка ----------
 # Для людей: «что», под ним подробности
 render() { awk -F'\t' 'NF { print "• " $1; if ($2 != "") print "  " $2 }' <<<"$1"; }
@@ -635,10 +630,20 @@ crowdsec_bans() {
   printf '%s\n' "$out"
 }
 
+# Напоминание об обновлениях (--summary): update.yml запускают раз в неделю (ADMIN.md, «Регулярно»)
+# и он обновляет отметку. Плановое обслуживание — не авария: в список проблем и --notify не попадает,
+# заголовок сводки в «проблемы» не переводит. Отметки нет или свежее недели — пусто и код 1
+update_reminder() {
+  local since
+  [ -f "$UPDATE_STAMP" ] && [ -n "$(find "$UPDATE_STAMP" -mtime +7 2>/dev/null)" ] || return 1
+  since=$(date -r "$UPDATE_STAMP" +%F 2>/dev/null) || return 1
+  printf 'update.yml не запускали с %s — %s\n' "$since" "$UPDATE_CMD"
+}
+
 # --summary: раз в день — всё в порядке или проблемы; диски, нагрузка, память, ошибки сайтов, баны CrowdSec,
-# последний бэкап
+# последний бэкап и напоминание об обновлении
 summary() {
-  local head disks load15 mem errors bans backup
+  local head disks load15 mem errors bans backup reminder
   if [ -z "$PROBLEMS" ]; then head="✅ $SERVER: всё в порядке"; else head="⚠️ $SERVER: проблемы"; fi
   disks=$(df --output=target,pcent -x tmpfs -x devtmpfs -x overlay -x squashfs | tail -n +2 | awk '{printf "%s %s, ", $1, $2}')
   read -r _ _ load15 _ < /proc/loadavg
@@ -648,10 +653,12 @@ summary() {
   bans=$(crowdsec_bans) && bans="
 Баны CrowdSec за сутки: $bans"
   backup=$(awk 'NF { t = $1 " " substr($2, 1, 5); $1 = $2 = $3 = ""; sub(/^ +/, ""); print $0 " (" t ")" }' <<<"$BACKUP_EVENT")
+  reminder=$(update_reminder) && reminder="
+Напоминание: $reminder"
   infra-notify "$head
 Диски: ${disks%, }
 Нагрузка: $load15 при $(nproc) CPU · свободно памяти $mem$errors$bans
-Бэкап: ${backup:-записей ещё нет}${PROBLEMS:+
+Бэкап: ${backup:-записей ещё нет}$reminder${PROBLEMS:+
 $(render "$PROBLEMS")}"
 }
 
@@ -685,7 +692,6 @@ check_watch_sites
 check_autodeploy
 check_backup
 check_backup_hourly
-check_updates
 
 case $MODE in
   --notify) notify_changes; ping_healthchecks ;;

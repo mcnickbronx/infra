@@ -73,7 +73,8 @@ check_backup
 
     def run_check(self, mode="", now="2026-12-01 08:00"):
         env = {**os.environ, "STUB_ROOT": str(self.dir), "STUB_NOW": str(timestamp(now)),
-               "STUB_PYTHON": sys.executable, "HEALTH_STATE_DIR": str(self.state.parent)}
+               "STUB_PYTHON": sys.executable, "HEALTH_STATE_DIR": str(self.state.parent),
+               "HEALTH_UPDATE_STAMP": str(self.dir / "no-update-stamp")}
         env.pop("HEALTH_RESOLVE_MINUTES", None)   # проверяем штатную задержку
         result = subprocess.run(["bash", "-c", self.script, "health-check.sh", mode],
                                 env=env, capture_output=True, text=True, timeout=10, check=True)
