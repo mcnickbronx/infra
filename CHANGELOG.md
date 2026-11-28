@@ -10,6 +10,8 @@
 
 ## Не выпущено
 
+## v2.5.0 — 2026-11-28 — Прокси CrowdSec Hub, Traefik v3.8 и напоминания сводки
+
 - Добавлен необязательный ключ `crowdsec_proxy` в `/etc/infra/secrets.yml` и обёртка для
   `crowdsec-hubupdate.service`: ночное обновление правил CrowdSec может идти через прокси без хранения
   учётных данных в юните systemd.
