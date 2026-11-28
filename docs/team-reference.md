@@ -157,6 +157,19 @@ project-compose shop exec web bash          # shell ВНУТРИ контейн�
 project-compose shop run --rm web python manage.py migrate
 ```
 
+- **Настройка из `env_file` читается при работе приложения.** Если у `web` флаг
+  `SITE_INDEXED` изменился с `false` на `true`, пересоздайте сервис. При `restart` окружение
+  существующего контейнера сохраняется. Убедитесь, что по ссылке из Compose локально доступен
+  прежний образ с тем же ID, поскольку один и тот же тег может указывать на другой образ. Команда
+  `project-compose shop up -d --force-recreate --no-deps --no-build --pull never web`
+  пересоздаст только `web` без сборки и скачивания образа.
+- **Настройка встраивается при сборке или пререндере.** Если `PUBLIC_API_BASE` сменился с
+  `https://old.example.com` на `https://new.example.com`, готовый HTML сохранит старый адрес
+  даже с новым окружением контейнера. Нужен новый образ. Для сервиса `prerender` с `build`
+  при локальной сборке используйте `project-compose shop up -d --build prerender`. Если проект использует
+  готовый образ, соберите его с новым значением в CI и выложите штатным способом проекта,
+  например через [автовыкладку](#автовыкладка).
+
 Имена в командах — это имена **сервисов** из Compose (`web`, `worker`).
 В Bash `docker compose` поддерживает дополнение команд, опций и сервисов по Tab.
 Со своего компьютера: `ssh <логин>@example.com 'project-compose shop logs -f web'`.
