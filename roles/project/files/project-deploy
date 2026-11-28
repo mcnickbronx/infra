@@ -129,6 +129,22 @@ release() {
   [[ $ver =~ $re ]] && echo "$ver" || true
 }
 
+# Ветка образа $1 (или тег DEPLOY_IMAGE $2): ярлык infra.commit.branch, иначе тег образа
+# (если это не версия vX.Y.Z и не полный хеш коммита). Только по образцу — иначе пусто
+branch() {
+  local b re='^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$'
+  local ver_re='^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$'
+  local sha_re='^[0-9a-f]{40}([0-9a-f]{24})?$'
+  b=$(image_label "$1" infra.commit.branch) || b=
+  if ! [[ $b =~ $re ]] || [[ $b == *..* ]]; then
+    b=${2##*/} b=${b%%@*}                                 # тег — после последнего / и до @дайджеста
+    [[ $b == *:* ]] && b=${b##*:} || b=
+  fi
+  if [[ $b =~ $re ]] && [[ $b != *..* ]] && ! [[ $b =~ $ver_re ]] && ! [[ $b =~ $sha_re ]]; then
+    echo "$b"
+  fi
+}
+
 # Имя сервера для уведомления — как у команды infra (server_name в server.yml); нет его — имя хоста
 server_name() {
   local name
@@ -300,8 +316,9 @@ roll_out() {
   else
     what=${ver:-новая версия}
   fi
-  local prefix hash subject url
-  prefix="🚀 $(server_name): $NAME — выложена $what${rev:+, коммит }"
+  local br prefix hash subject url
+  br=$(branch "$NEW" "$IMAGE")
+  prefix="🚀 $(server_name): $NAME${br:+ ($br)} — выложена $what${rev:+, коммит }"
   hash=${rev:0:7}
   subject=$(image_label "$NEW" infra.commit.subject | jq -Rrs '(split("\n")[0] // "") | gsub("[[:cntrl:]]"; "") | .[:240]') || subject=
   url=$(commit_url "$NEW" "$rev")

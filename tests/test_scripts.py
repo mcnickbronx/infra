@@ -1751,6 +1751,7 @@ ref=${!#}
 [[ "$*" != *image.version* ]] || { echo "${STUB_VER:-}"; exit 0; }
 [[ "$*" != *image.source* ]] || { echo "${STUB_SOURCE:-}"; exit 0; }
 [[ "$*" != *infra.commit.subject* ]] || { echo "${STUB_SUBJECT:-}"; exit 0; }
+[[ "$*" != *infra.commit.branch* ]] || { echo "${STUB_BRANCH:-}"; exit 0; }
 digest=$(printf '%s\\n' $STUB_TAGS | awk -F= -v r="$ref" '$1 == r { print $2 }')
 case $1 in
   pull) [ "$ref" != "${STUB_TAG_AFTER%=*}" ] || [ "$(grep -cxF "docker $*" "$STUB_LOG")" -ge "${STUB_TAG_AFTER##*=}" ] || digest=
@@ -1947,9 +1948,9 @@ esac
         self.assertIn(f"DEPLOY_IMAGE={self.REPO}:v1\n", self.env.read_text())
         self.assertFalse([x for x in lines if " up " in x], lines)
 
-    # Уведомление о выкладке: таймер выложил новую версию — строка в Telegram с коротким коммитом, в журнале событий —
-    # полный; to, откат, сбой и «нового нет» — без сообщения
-    NOTE = "infra-notify 🚀 vds-x: shop — выложена новая версия"
+    # Уведомление о выкладке: таймер выложил новую версию — строка в Telegram с веткой и коротким коммитом,
+    # в журнале событий — полный; to, откат, сбой и «нового нет» — без сообщения
+    NOTE = "infra-notify 🚀 vds-x: shop (main) — выложена новая версия"
 
     def timer(self, digest=None, **stubs):
         return self.deploy(STUB_TAGS=f"{self.REPO}:main={digest or self.NEW}", **stubs)
@@ -2020,19 +2021,19 @@ esac
         # и полный коммит; нет ярлыка revision — коммит из хеша в версии
         run, lines = self.timer(STUB_REV=self.HASH, STUB_VER="v2.4.0-64-gbb168cfcfe")
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(self.notes(lines), ["infra-notify 🚀 vds-x: shop — выложена v2.4.0 +64, коммит bb168cf"])
+        self.assertEqual(self.notes(lines), ["infra-notify 🚀 vds-x: shop (main) — выложена v2.4.0 +64, коммит bb168cf"])
         self.assertIn(f"infra-log выкладка shop: готово, {self.REPO}@sha256:{'2' * 12}, версия v2.4.0-64-gbb168cfcfe, "
                       f"коммит {self.HASH}", lines)
         self.log.unlink()
         run, lines = self.timer(digest=f"sha256:{'3' * 64}", STUB_REV=self.HASH, STUB_VER="v3.0.0")
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(self.notes(lines), ["infra-notify 🚀 vds-x: shop — выложена v3.0.0, коммит bb168cf"])
+        self.assertEqual(self.notes(lines), ["infra-notify 🚀 vds-x: shop (main) — выложена v3.0.0, коммит bb168cf"])
         self.assertIn(f"infra-log выкладка shop: готово, {self.REPO}@sha256:{'3' * 12}, версия v3.0.0, коммит {self.HASH}",
                       lines)
         self.log.unlink()
         run, lines = self.timer(digest=f"sha256:{'4' * 64}", STUB_VER="v2.4.0-64-gfe590f6aa")
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(self.notes(lines), ["infra-notify 🚀 vds-x: shop — выложена v2.4.0 +64, коммит fe590f6"])
+        self.assertEqual(self.notes(lines), ["infra-notify 🚀 vds-x: shop (main) — выложена v2.4.0 +64, коммит fe590f6"])
 
     def test_timer_bad_version_dropped(self):
         # ярлык версии тоже задаёт тот, кто собирает образ: не по образцу — отброшен, сообщение — как без него, с коммитом
@@ -2116,7 +2117,29 @@ esac
         host = subprocess.run(["hostname"], capture_output=True, text=True, check=True).stdout.strip()
         run, lines = self.timer()
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(self.notes(lines), [f"infra-notify 🚀 {host}: shop — выложена новая версия"])
+        self.assertEqual(self.notes(lines), [f"infra-notify 🚀 {host}: shop (main) — выложена новая версия"])
+
+    def test_timer_branch_from_tag_and_label(self):
+        # ветка из тега DEPLOY_IMAGE (dev, tanos-2), из ярлыка infra.commit.branch (важнее тега, допускает /),
+        # плохой ярлык отбрасывается с откатом к тегу; без тега или с тегом-хешем — без скобок
+        cases = (
+            (f"{self.REPO}:dev", "", "infra-notify 🚀 vds-x: shop (dev) — выложена новая версия, коммит bb168cf"),
+            (f"{self.REPO}:tanos-2", "", "infra-notify 🚀 vds-x: shop (tanos-2) — выложена новая версия, коммит bb168cf"),
+            (f"{self.REPO}:dev", "release/2.6", "infra-notify 🚀 vds-x: shop (release/2.6) — выложена новая версия, коммит bb168cf"),
+            (f"{self.REPO}:dev", "bad; rm -rf /", "infra-notify 🚀 vds-x: shop (dev) — выложена новая версия, коммит bb168cf"),
+            (f"{self.REPO}:dev", "a..b", "infra-notify 🚀 vds-x: shop (dev) — выложена новая версия, коммит bb168cf"),
+            (f"{self.REPO}:{self.HASH}", "", "infra-notify 🚀 vds-x: shop — выложена новая версия, коммит bb168cf"),
+            (f"registry.example.com:5000/shop", "", "infra-notify 🚀 vds-x: shop — выложена новая версия, коммит bb168cf"),
+        )
+        for idx, (img, lbl, expected) in enumerate(cases, start=3):
+            with self.subTest(img=img, lbl=lbl):
+                self.log.unlink(missing_ok=True)
+                (self.states / "shop.current").write_text(f"{self.REPO}@{self.OLD}\n")
+                self.env.write_text(f"DEPLOY_IMAGE={img}\n")
+                digest = f"sha256:{str(idx) * 64}"
+                run, lines = self.deploy(STUB_TAGS=f"{img}={digest}", STUB_REV=self.HASH, STUB_BRANCH=lbl)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(self.notes(lines), [expected])
 
     def test_image_forms(self):
         cases = (
@@ -3011,7 +3034,7 @@ esac
                                 next(i for i, line in enumerate(lines) if line.startswith("project-compose shop up ")))
                 self.assertEqual(case.state("current"), f"{repo}@{case.NEW}")
                 self.assertEqual(case.state("previous"), f"{repo}@{case.OLD}")
-                self.assertEqual(case.notes(lines), ["infra-notify 🚀 vds-x: shop — выложена v2.4.0, коммит bb168cf"])
+                self.assertEqual(case.notes(lines), ["infra-notify 🚀 vds-x: shop (main) — выложена v2.4.0, коммит bb168cf"])
                 self.assertIn(f"docker pull -q {repo}:main", lines)
                 case.log.unlink()
                 run, lines = case.timer()

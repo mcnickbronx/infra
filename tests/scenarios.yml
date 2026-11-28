@@ -530,7 +530,7 @@
         project-deploy shop >/dev/null 2>&1; echo "after_rollback=$?:$(page)"
         events() { tail -n +$((log_start + 1)) /var/log/infra.log | grep -c "$1"; }
         echo "logged=$(events 'выкладка shop: готово'):$(events 'выкладка shop: .* не удалась'):$(events 'откат shop: готово')"
-        echo "notified=$(grep -c '^🚀 .*: shop — выложена новая версия' $notify)"
+        echo "notified=$(grep -c '^🚀 .*: shop (test) — выложена новая версия' $notify)"
         rm -rf /run/systemd/system/project-deploy@shop.service.d $notify; systemctl daemon-reload
       args:
         executable: /bin/bash

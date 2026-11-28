@@ -101,6 +101,8 @@ jobs:
 
 Бот делает короткий хеш ссылкой на коммит, если `org.opencontainers.image.source` содержит
 HTTPS-адрес репозитория на GitHub.com, а `org.opencontainers.image.revision` — полный хеш.
+Ветку в скобках после имени проекта (`shop (main)`) бот берёт из тега `DEPLOY_IMAGE` автоматически
+(или из необязательной метки `infra.commit.branch`, если имя ветки отличается от Docker-тега).
 Чтобы бот показал заголовок коммита второй строкой, добавьте метку `infra.commit.subject`.
 Для сборки через `docker build` подойдёт аргумент `--label "infra.commit.subject=$(git log -1 --format=%s)"`.
 
