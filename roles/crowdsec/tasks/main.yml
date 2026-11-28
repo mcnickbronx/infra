@@ -133,3 +133,23 @@
 
 # Пакеты CrowdSec обновляет update.yml, а правила (парсеры, сценарии) из хаба — сам пакет:
 # таймер crowdsec-hubupdate раз в сутки, crowdsec перечитывает их, только если что-то обновилось.
+# Если хаб с сервера закрыт, crowdsec_proxy в secrets.yml подхватывается обёрткой при запуске
+# (без записи пароля прокси в юнит systemd и без вывода в список процессов).
+- name: Обёртка crowdsec-hubupdate с поддержкой crowdsec_proxy
+  ansible.builtin.copy:
+    src: crowdsec-hubupdate
+    dest: /usr/local/sbin/crowdsec-hubupdate
+    mode: "0755"
+
+- name: Папка drop-in для crowdsec-hubupdate.service
+  ansible.builtin.file:
+    path: /etc/systemd/system/crowdsec-hubupdate.service.d
+    state: directory
+    mode: "0755"
+
+- name: Drop-in crowdsec-hubupdate.service (чтение crowdsec_proxy)
+  ansible.builtin.copy:
+    src: crowdsec-hubupdate-proxy.conf
+    dest: /etc/systemd/system/crowdsec-hubupdate.service.d/infra-proxy.conf
+    mode: "0644"
+  notify: Reload systemd for crowdsec

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Управляется Ansible (роль crowdsec).
+# Обёртка для crowdsec-hubupdate.service: если в /etc/infra/secrets.yml задан crowdsec_proxy,
+# передаёт его в HTTPS_PROXY/HTTP_PROXY (с NO_PROXY для localhost/127.0.0.1) и запускает
+# штатный /usr/libexec/crowdsec/hubupdate.sh. Секрет не хранится в юните systemd и не виден в ps.
+set -euo pipefail
+SECRETS=${INFRA_SECRETS:-/etc/infra/secrets.yml}
+TARGET=${CROWDSEC_HUBUPDATE_BIN:-/usr/libexec/crowdsec/hubupdate.sh}
+
+secret() {
+  [ -r "$SECRETS" ] || return 0
+  sed -nE "s/^$1:[[:space:]]*[\"']?([^\"'[:space:]]*).*/\1/p" "$SECRETS" 2>/dev/null | tail -1
+}
+
+PROXY=$(secret crowdsec_proxy)
+if [ -n "$PROXY" ]; then
+  export HTTPS_PROXY="$PROXY" https_proxy="$PROXY" HTTP_PROXY="$PROXY" http_proxy="$PROXY"
+  export NO_PROXY="127.0.0.1,localhost,::1" no_proxy="127.0.0.1,localhost,::1"
+fi
+exec "$TARGET"

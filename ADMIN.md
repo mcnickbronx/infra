@@ -444,7 +444,8 @@ sudo infra-access close <IP>    # закрыть раньше срока; all �
 (`db_password_<проект>`) движок создаёт сам при первом `apply` и дописывает; записанные
 не меняет. Вписываете сами — для этого в файле есть пустые строки: `s3_access_key`,
 `s3_secret_key` (копия в S3), `ghcr_user`, `ghcr_token` (автовыкладка), `telegram_bot_token`,
-`telegram_chat_id`, `telegram_proxy` (уведомления). Пустое — не используется. Стёртую строку
+`telegram_chat_id`, `telegram_proxy` (уведомления), `crowdsec_proxy` (обновление хаба CrowdSec, если
+`hub-data.crowdsec.net` с сервера закрыт). Пустое — не используется. Стёртую строку
 `apply` вернёт пустой; образец с пояснениями — `secrets.yml.example` движка.
 
 Править — `sudo infra edit secrets`: как `infra edit`, сломанный YAML не сохранит, после

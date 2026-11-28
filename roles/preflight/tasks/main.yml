@@ -464,6 +464,14 @@
     fail_msg: "telegram_proxy в {{ infra_dir }}/secrets.yml — адрес вида socks5h://логин:пароль@хост:порт или http://хост:порт"
     quiet: true
 
+- name: CrowdSec — прокси — адрес
+  vars:
+    cs_proxy: "{{ secrets.crowdsec_proxy | default('', true) }}"
+  ansible.builtin.assert:
+    that: cs_proxy == '' or cs_proxy is match('^(https?|socks5h?)://')
+    fail_msg: "crowdsec_proxy в {{ infra_dir }}/secrets.yml — адрес вида http://логин:пароль@хост:порт или socks5h://хост:порт"
+    quiet: true
+
 - name: Утренняя сводка — время ЧЧ:ММ
   ansible.builtin.assert:
     that: notify_summary_time | string is match('^([01][0-9]|2[0-3]):[0-5][0-9]$')

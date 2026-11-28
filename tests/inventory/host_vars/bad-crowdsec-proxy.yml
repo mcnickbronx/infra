@@ -1,0 +1,2 @@
+expect_error: "crowdsec_proxy в /etc/infra/secrets.yml — адрес вида"
+secrets_file: {crowdsec_proxy: "192.0.2.50:3128"}     # без схемы (http://, socks5h://)

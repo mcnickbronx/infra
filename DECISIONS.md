@@ -277,6 +277,9 @@ CrowdSec получает списки атакующих от сообщест�
 это Cloudflare или защита хостера (с Cloudflare нужен `forwardedHeaders.trustedIPs`).
 
 Своих сценариев нет — только хаб CrowdSec (`http-sensitive-files`, `http-probing`, CVE и т.п.).
+Если хаб CrowdSec с сервера недоступен напрямую, ночной `crowdsec-hubupdate.service` запускается через
+обёртку `/usr/local/sbin/crowdsec-hubupdate`, которая на время прогона читает `crowdsec_proxy` из
+`/etc/infra/secrets.yml` и выставляет `NO_PROXY` для локального LAPI (секрет не попадает в юнит systemd).
 До v1.7.1 был свой: запрос к `.env` — бан с первого раза. Убран: один запрос может сделать чужой
 браузер — картинка `<img src="https://сайт/.env">` на любой странице, — и все, кто её открыл,
 теряли на 4 часа все сайты сервера (бан — в файрволе, на всех портах), а через мобильного

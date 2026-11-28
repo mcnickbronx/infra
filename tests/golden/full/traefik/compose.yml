@@ -12,7 +12,7 @@
 # сокета, а не API Docker — взлом Traefik по сути даёт root, отсюда еженедельный update.yml.
 services:
   traefik:
-    image: traefik:v3.7
+    image: traefik:v3.8
     restart: unless-stopped
     network_mode: host
     # Сеть хоста и docker socket несовместимы с userns-remap: Traefik работает вне него.
