@@ -1743,7 +1743,9 @@ class ProjectDeployTo(unittest.TestCase):
            "SITE_NAME=Магазин\n")
     # docker: в реестре — только теги из STUB_TAGS («образ:тег=дайджест») и любые @sha256; ярлык коммита образа
     # (org.opencontainers.image.revision) — STUB_REV, ярлык версии (org.opencontainers.image.version) — STUB_VER.
-    # STUB_TAG_AFTER «образ:тег=N» — этот тег скачивается только с N-й попытки pull (CI ещё собирает; счёт — по журналу стенда)
+    # STUB_TAG_AFTER «образ:тег=N» — этот тег скачивается только с N-й попытки pull (CI ещё собирает; счёт — по журналу стенда).
+    # STUB_LOCAL — список дайджестов (repo@sha256:...), уже лежащих в локальном Docker до запуска;
+    # STUB_FAIL_DIGEST_PULL — сбой реестра при pull по @sha256:... (таймаут сети).
     DOCKER = """#!/bin/bash
 echo "docker $*" >> "$STUB_LOG"
 ref=${!#}
@@ -1754,9 +1756,20 @@ ref=${!#}
 [[ "$*" != *infra.commit.branch* ]] || { echo "${STUB_BRANCH:-}"; exit 0; }
 digest=$(printf '%s\\n' $STUB_TAGS | awk -F= -v r="$ref" '$1 == r { print $2 }')
 case $1 in
-  pull) [ "$ref" != "${STUB_TAG_AFTER%=*}" ] || [ "$(grep -cxF "docker $*" "$STUB_LOG")" -ge "${STUB_TAG_AFTER##*=}" ] || digest=
+  pull) [ -z "${STUB_FAIL_DIGEST_PULL:-}" ] || [[ $ref != *@sha256:* ]] ||
+          { echo "Error response from daemon: net/http: timeout awaiting response headers" >&2; exit 1; }
+        [ "$ref" != "${STUB_TAG_AFTER%=*}" ] || [ "$(grep -cxF "docker $*" "$STUB_LOG")" -ge "${STUB_TAG_AFTER##*=}" ] || digest=
         [ -n "$digest" ] || [[ $ref == *@sha256:* ]] || { echo "Error response from daemon: manifest unknown" >&2; exit 1; } ;;
-  image) [ -z "$digest" ] || echo "${ref%:*}@$digest" ;;
+  image) if [ "${3:-}" != -f ]; then
+           printf '%s\\n' ${STUB_LOCAL:-} | grep -qxF "$ref" && exit 0
+           grep -qxF "docker pull -q $ref" "$STUB_LOG" && exit 0
+           while IFS== read -r tag dig; do
+             [ -n "$dig" ] && [ "${tag%:*}@$dig" = "$ref" ] && grep -qxF "docker pull -q $tag" "$STUB_LOG" && exit 0
+           done < <(printf '%s\\n' $STUB_TAGS)
+           echo "Error response from daemon: No such image: $ref" >&2
+           exit 1
+         fi
+         [ -z "$digest" ] || echo "${ref%:*}@$digest" ;;
   run) printf 'services:\\n  api:\\n    image: ${DEPLOY_IMAGE}\\n' ;;
 esac
 """
@@ -2343,10 +2356,10 @@ esac
 
     # --- compose.yml из образа (switch_to): во временный файл в папке проекта и на место одним mv ---
     def plant_compose_new(self, target):
-        """Пока root скачивает образ (крючок в docker pull), участник кладёт в web/ ссылку compose.yml.new на target:
-        это имя root открывал на запись с noclobber, а bash с noclobber отказывает только обычному файлу"""
+        """Пока root готовит образ (крючок в docker tag после rm -f compose.yml.new), участник кладёт в web/ ссылку
+        compose.yml.new на target: это имя root открывал на запись с noclobber, а bash с noclobber отказывает только обычному файлу"""
         (self.bin / "docker").rename(self.bin / "docker.real")
-        (self.bin / "docker").write_text(f'#!/bin/bash\ncase "$*" in pull*) rm -f compose.yml.new && '
+        (self.bin / "docker").write_text(f'#!/bin/bash\ncase "$*" in tag*) rm -f compose.yml.new && '
                                          f'ln -s "{target}" compose.yml.new ;; esac\nexec "{self.bin}/docker.real" "$@"\n')
         (self.bin / "docker").chmod(0o755)
 
@@ -2401,8 +2414,10 @@ esac
 
     def test_compose_tmp_removed_on_failure(self):
         # docker run не отдал compose (нет /deploy/compose.yml в образе): отказ на шаге «compose.yml из образа»,
-        # временного файла в папке проекта нет, compose.yml прежний
+        # временного файла в папке проекта нет, compose.yml прежний, а compose.yml.prev (жёсткая ссылка на него же)
+        # убрана через rm без mv «are the same file»
         (self.web / "compose.yml").write_text("services: {}\n")
+        before_ino = (self.web / "compose.yml").stat().st_ino
         self.log_mktemp()
         (self.bin / "docker").write_text(self.DOCKER.replace("  run) printf", "  run) exit 1; printf"))
         run, _ = self.timer()
@@ -2410,8 +2425,44 @@ esac
         self.assertIn("не удалось на шаге «compose.yml из образа»", run.stderr)
         [(_, _, tmp)] = [x.split() for x in self.fs("mktemp")]
         self.assertFalse(os.path.exists(tmp))
+        self.assertEqual(self.fs("mv"), [])
         self.assertEqual(sorted(p.name for p in self.proj.iterdir()), ["web"])
+        self.assertEqual(self.leftovers(), ["compose.yml"])
         self.assertEqual((self.web / "compose.yml").read_text(), "services: {}\n")
+        self.assertEqual((self.web / "compose.yml").stat().st_ino, before_ino)
+
+    def test_switch_to_reuses_local_image_without_second_pull(self):
+        # deploy и to уже скачали образ по тегу: switch_to проверяет локальный образ (docker image inspect) и не
+        # дёргает повторный docker pull по дайджесту — сбой реестра сразу после первого pull не срывает выкладку
+        for mode, runner, expected_ref in (
+            ("deploy", lambda: self.timer(STUB_FAIL_DIGEST_PULL="1"), f"{self.REPO}:main"),
+            ("to", lambda: self.deploy("to", self.HASH, STUB_FAIL_DIGEST_PULL="1"), f"{self.REPO}:{self.HASH}"),
+        ):
+            with self.subTest(mode=mode):
+                self.setUp()
+                run, lines = runner()
+                self.assertEqual(run.returncode, 0, run.stderr)
+                pulls = [line for line in lines if line.startswith("docker pull ")]
+                self.assertEqual(pulls, [f"docker pull -q {expected_ref}"])
+                self.assertEqual(self.state("current"), f"{self.REPO}@{self.NEW}")
+                self.assertIsNone(self.state("failed-ref"))
+
+    def test_rollback_uses_local_image_or_pulls_pruned(self):
+        # rollback: если прежний образ есть локально — откат проходит даже без сети до реестра;
+        # если его удалила еженедельная очистка Docker — switch_to дотягивает образ по дайджесту
+        prev = f"{self.REPO}@{self.NEW}"
+        (self.states / "shop.previous").write_text(prev + "\n")
+        run, lines = self.deploy("rollback", STUB_LOCAL=prev, STUB_FAIL_DIGEST_PULL="1")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertFalse([line for line in lines if line.startswith("docker pull ")], lines)
+        self.assertEqual(self.state("current"), prev)
+
+        self.setUp()
+        (self.states / "shop.previous").write_text(prev + "\n")
+        run, lines = self.deploy("rollback")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual([line for line in lines if line.startswith("docker pull ")], [f"docker pull -q {prev}"])
+        self.assertEqual(self.state("current"), prev)
 
     def test_compose_tmp_removed_when_killed(self):
         # выкладку остановили (systemctl stop, Ctrl+C) между mktemp и mv: временного compose.yml.XXXXXX в папке проекта

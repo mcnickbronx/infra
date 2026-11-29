@@ -207,10 +207,15 @@ running_image() {
 # Остановили между mktemp и mv — временный файл убирает trap, как у .env в to; compose.yml.new — остаток версий
 # до v2.1.0 (rm ссылку удаляет, не идя по ней) — после proj_root_only: rm берёт имя там, куда ведёт web, а в открытой
 # папке проекта web может быть ссылкой на чужую web/
+# Если образ $1 уже есть в локальном Docker (deploy и to только что скачали его по тегу, а при rollback
+# прежняя версия обычно ещё не удалена очисткой), повторный docker pull по дайджесту не делаем: временный
+# сбой сети до реестра не должен срывать выкладку уже скачанного образа и помечать его в failed-ref
+# (после очистки Docker rollback дотянет образ по дайджесту сам)
 switch_to() {
   rm -f compose.yml.prev
   [ ! -f compose.yml ] || ln -PT compose.yml compose.yml.prev 2>/dev/null || true
-  proj_root_only "временный compose.yml туда не кладу" && rm -f compose.yml.new && docker pull -q "$1" >/dev/null &&
+  proj_root_only "временный compose.yml туда не кладу" && rm -f compose.yml.new &&
+    { docker image inspect "$1" >/dev/null 2>&1 || docker pull -q "$1" >/dev/null; } &&
     docker tag "$1" "$IMAGE" && COMPOSE_NEW=$(mktemp "$PROJ/compose.yml.XXXXXX") || return 1
   trap 'rm -f "$COMPOSE_NEW"' EXIT
   docker run --rm --entrypoint cat "$IMAGE" /deploy/compose.yml > "$COMPOSE_NEW" &&
@@ -219,10 +224,18 @@ switch_to() {
 }
 
 # Вернуть, как было до switch_to: прежний compose.yml и образ $1 (версия или Id) — и запустить.
-# Код ошибки — если возвращать нечего ($1 пуст) или проект не поднялся. mv — с -T: ссылку участника на папку
-# на месте compose.yml он заменяет, а не кладёт compose.yml.prev внутрь той папки
+# Код ошибки — если возвращать нечего ($1 пуст) или проект не поднялся. Если switch_to сорвался до замены
+# compose.yml, compose.yml.prev — жёсткая ссылка на тот же файл: GNU mv откажет («are the same file»)
+# и оставит её в web/, поэтому при совпадении обычных файлов её достаточно удалить. Иначе mv с -T:
+# ссылку участника на папку на месте compose.yml он заменяет, а не кладёт compose.yml.prev внутрь той папки
 restore() {
-  [ ! -f compose.yml.prev ] || mv -fT compose.yml.prev compose.yml
+  if [ -f compose.yml.prev ]; then
+    if [ ! -L compose.yml.prev ] && [ ! -L compose.yml ] && [ compose.yml.prev -ef compose.yml ]; then
+      rm -f compose.yml.prev
+    else
+      mv -fT compose.yml.prev compose.yml
+    fi
+  fi
   [ -n "$1" ] && docker tag "$1" "$IMAGE" && up
 }
 
