@@ -33,6 +33,9 @@ HOURLY_LATE={{ [(backup_hourly_step | int) * 3, 60] | max }}   # минут бе
 STATE=${HEALTH_STATE_DIR:-/var/lib/health-check}/problems   # о чём уже сообщили (--notify)
 FAILED=${STATE%/*}/notify-failed               # не удалось отправить — повтор не раньше чем через час
 RESOLVE_MIN=${HEALTH_RESOLVE_MINUTES:-30}      # «прошло» — когда проблемы нет столько минут
+ROOTLESS_MAP=${HEALTH_ROOTLESS_MAP:-/usr/local/etc/infra-rootless.json}   # сокеты проектов без root
+PROC_LOADAVG=${HEALTH_PROC_LOADAVG:-/proc/loadavg}
+PROC_MEMINFO=${HEALTH_PROC_MEMINFO:-/proc/meminfo}
 # IPv4 сервера: сайты проверяются запросом на него, как к своим доменам ходят проекты без root, — через
 # Traefik и проект (TLS, роутер, бэкенд). Файрвол (запрос идёт через lo) и CrowdSec (IP сервера не банится)
 # он не проходит: бан посетителей так не виден. Нет IPv4 — 127.0.0.1
@@ -70,20 +73,111 @@ check_disk() {
   done
 }
 
-# Нагрузка за 15 минут выше числа ядер — сервер перегружен (майнер, зависший процесс);
-# вдвое выше — КРИТИЧНО. У каждого проекта лимит — половина CPU, так что это уже несколько
-# проблемных проектов.
+# Безопасное сокращение команды контейнера (по аргументу на строку — Path и Args из docker inspect)
+# для Telegram: без шеллов с -c, без флагов и их значений (где бывают токены/пароли), без URL,
+# адресов IPv4 и длинных строк. До 3 безопасных слов, не длиннее 48 знаков
+safe_container_cmd() {
+  local line base skip=0 out="" count=0
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    if [ "$count" -eq 0 ]; then
+      base=${line##*/}
+      [[ $base =~ ^[A-Za-z0-9._+-]{1,32}$ ]] || return 0
+      out=$base
+      count=1
+      case $base in sh|bash|dash|ash|zsh) break ;; esac
+      continue
+    fi
+    if [ "$skip" -eq 1 ]; then
+      skip=0
+      continue
+    fi
+    case $line in
+      -c|-e|--eval|--command) break ;;
+      -*) [[ $line == *=* ]] || skip=1; continue ;;
+    esac
+    case $line in
+      *://*|*@*|*=*|*:*|*..*|*[[:space:]]*) continue ;;
+    esac
+    [[ $line == /* ]] && line=${line##*/}
+    [[ $line =~ ^[A-Za-z0-9._/-]{1,32}$ ]] || continue
+    [[ $line =~ ^[0-9]+(\.[0-9]+){3}$ ]] && continue
+    out+=" $line"
+    count=$((count + 1))
+    [ "$count" -lt 3 ] || break
+  done
+  printf '%s\n' "${out:0:48}"
+}
+
+# Нагрузка за 15 минут выше числа ядер — сервер перегружен (майнер, зависший процесс,
+# фоновая задача); вдвое выше — КРИТИЧНО. Опрашивает системный и все rootless Docker
+# (с таймаутом на сокет), хост-процессы (только comm) и даёт контекст свободной памяти
+# и корневого диска. Детали — одной строкой (таб/перевод строки ломают разбор notify_changes)
 check_cpu() {
-  local load15 cores top what="Сервер перегружен"
-  read -r _ _ load15 _ < /proc/loadavg
+  local load15 cores what="Сервер перегружен" sock stats all_stats="" active_stats=""
+  local cname cpu mem_use status cmd extra containers="" procs mem_free disk_root details=""
+  read -r _ _ load15 _ < "$PROC_LOADAVG"
   cores=$(nproc)
-  awk -v l="$load15" -v c="$cores" 'BEGIN { exit !(l > c) }' || return 0
-  if awk -v l="$load15" -v c="$cores" 'BEGIN { exit !(l > 2 * c) }'; then
+  LC_ALL=C awk -v l="$load15" -v c="$cores" 'BEGIN { exit !(l > c) }' || return 0
+  if LC_ALL=C awk -v l="$load15" -v c="$cores" 'BEGIN { exit !(l > 2 * c) }'; then
     what="КРИТИЧНО: сервер перегружен"
   fi
-  top=$(docker stats --no-stream --format '{{.Name}} {{.CPUPerc}}' 2>/dev/null | sort -k2 -rn | head -3 \
-        | awk '{printf "%s %s, ", $1, $2}')
-  problem "$what: нагрузка $load15 при $cores CPU" "Больше всех: ${top%, }"
+
+  # Контейнеры из системного Docker и всех rootless-групп; битый или зависший сокет не вешает проверку
+  while IFS= read -r sock; do
+    stats=$(
+      if [ -n "$sock" ]; then export DOCKER_HOST="$sock"; else unset DOCKER_HOST; fi
+      timeout 8 docker stats --no-stream --format $'{{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}' 2>/dev/null || true
+    )
+    [ -n "$stats" ] || continue
+    while IFS=$'\t' read -r cname cpu mem_use; do
+      [ -n "$cname" ] || continue
+      all_stats+="${cpu%\%}"$'\t'"$sock"$'\t'"$cname"$'\t'"$cpu"$'\t'"$mem_use"$'\n'
+    done <<<"$stats"
+  done < <(printf '\n'; jq -r '[.[].sock] | unique[]' "$ROOTLESS_MAP" 2>/dev/null || true)
+
+  if [ -n "$all_stats" ]; then
+    active_stats=$(printf '%s' "$all_stats" | LC_ALL=C awk -F'\t' '$1 + 0 >= 1' | LC_ALL=C sort -t$'\t' -k1,1rn | head -3)
+    while IFS=$'\t' read -r _ sock cname cpu mem_use; do
+      [ -n "$cname" ] || continue
+      extra=""
+      mem_use=${mem_use// /}
+      status=$(
+        if [ -n "$sock" ]; then export DOCKER_HOST="$sock"; else unset DOCKER_HOST; fi
+        timeout 5 docker ps --filter "name=^/${cname}$" --format '{{.Status}}' 2>/dev/null | head -1 || true
+      )
+      cmd=$(
+        if [ -n "$sock" ]; then export DOCKER_HOST="$sock"; else unset DOCKER_HOST; fi
+        timeout 5 docker inspect --format $'{{.Path}}\n{{range .Args}}{{.}}\n{{end}}' "$cname" 2>/dev/null \
+          | safe_container_cmd || true
+      )
+      [ -n "$mem_use" ] && [ "$mem_use" != "--/--" ] && extra+="$mem_use"
+      [ -n "$status" ] && extra+="${extra:+, }$status"
+      [ -n "$cmd" ] && extra+="${extra:+, }$cmd"
+      containers+="$cname $cpu${extra:+ ($extra)}, "
+    done <<<"$active_stats"
+  fi
+
+  procs=$(ps -eo pcpu=,comm= 2>/dev/null \
+          | LC_ALL=C awk '$2 != "ps" && $1 + 0 >= 1 { printf "%.1f %s\n", $1 + 0, $2 }' \
+          | LC_ALL=C sort -k1,1rn | head -3 | awk '{ printf "%s %s%%, ", $2, $1 }')
+  # Если активных (>1% CPU) сейчас нет (пик спал до проверки), показать топ-3 контейнеров как есть
+  if [ -z "$containers" ] && [ -z "$procs" ] && [ -n "$all_stats" ]; then
+    while IFS=$'\t' read -r _ _ cname cpu _; do
+      [ -n "$cname" ] || continue
+      containers+="$cname $cpu, "
+    done < <(printf '%s' "$all_stats" | LC_ALL=C sort -t$'\t' -k1,1rn | head -3)
+  fi
+
+  mem_free=$(LC_ALL=C awk '/^MemTotal:/ { t = $2 } /^MemAvailable:/ { a = $2 } END { if (t > 0) printf "%.1f из %.1f ГБ", a / 1048576, t / 1048576 }' "$PROC_MEMINFO" 2>/dev/null || true)
+  disk_root=$(df -h --output=pcent,avail / 2>/dev/null | awk 'NR == 2 { gsub(/ /, "", $1); printf "%s (свободно %s)", $1, $2 }' || true)
+
+  [ -n "$containers" ] && details+="Контейнеры: ${containers%, }"
+  [ -n "$procs" ] && details+="${details:+ · }Процессы: ${procs%, }"
+  [ -n "$mem_free" ] && details+="${details:+ · }Память: свободно $mem_free"
+  [ -n "$disk_root" ] && details+="${details:+ · }Диск /: занят на $disk_root"
+  details=$(printf '%s' "$details" | tr '\t\r\n' '   ')
+  problem "$what: нагрузка $load15 при $cores CPU" "$details"
 }
 
 # Свободной памяти (MemAvailable) меньше порога — скоро начнут убивать процессы

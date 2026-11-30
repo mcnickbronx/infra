@@ -1025,6 +1025,161 @@ esac
         self.assertIn(f"\nБаны CrowdSec за сутки: {total} адресов — ", msg)
 
 
+@unittest.skipUnless(shutil.which("jq"), "нужен jq")
+class HealthCheckCpu(unittest.TestCase):
+    """roles/monitoring: health-check.sh (эталон tests/golden) — check_cpu() опрашивает системный и
+    rootless Docker с таймаутами, хост-процессы, безопасно сокращает команду контейнера и сохраняет
+    дедупликацию уведомлений в notify_changes."""
+
+    SCRIPT = ROOT / "tests/golden/full/monitoring/health-check.sh"
+    DOCKER = """#!/bin/bash
+sock="${DOCKER_HOST:-root}"
+printf '%s %s\\n' "$sock" "$*" >> "$STUB_DOCKER_LOG"
+if [ "$sock" = "${STUB_DEAD_SOCK:-}" ]; then
+  exit 124
+fi
+case "$1" in
+  stats)
+    awk -F'|' -v s="$sock" '$1 == s { printf "%s\\t%s\\t%s\\n", $2, $3, $4 }' <<<"${STUB_STATS:-}" ;;
+  ps)
+    cname=$(printf '%s' "$*" | sed -nE 's/.*name=\\^\\/([^$]+)\\$.*/\\1/p')
+    awk -F'|' -v s="$sock" -v c="$cname" '$1 == s && $2 == c { print $3 }' <<<"${STUB_STATUS:-}" ;;
+  inspect)
+    cname=${!#}
+    awk -F'|' -v s="$sock" -v c="$cname" '$1 == s && $2 == c { for (i = 3; i <= NF; i++) print $i }' <<<"${STUB_CMDS:-}" ;;
+esac
+"""
+    TIMEOUT = """#!/bin/bash
+shift
+exec "$@"
+"""
+    PS = '#!/bin/bash\nprintf "%s" "${STUB_PS:-}"\n'
+    DF = '#!/bin/bash\nprintf "Use%% Avail\\n%s\\n" "${STUB_DF:-56% 185G}"\n'
+    NPROC = '#!/bin/bash\necho "${STUB_CORES:-2}"\n'
+    NOTIFY = '#!/bin/bash\nprintf "%s\\n---\\n" "$1" >> "$STUB_SENT"\n'
+
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.dir)
+        for name, text in (("docker", self.DOCKER), ("timeout", self.TIMEOUT), ("ps", self.PS),
+                           ("df", self.DF), ("nproc", self.NPROC), ("infra-notify", self.NOTIFY)):
+            (self.dir / name).write_text(text)
+            (self.dir / name).chmod(0o755)
+        head, sep, _ = self.SCRIPT.read_text().partition("# ---------- Все проверки ----------")
+        self.assertTrue(sep, "в health-check.sh нет «Все проверки»")
+        self.funcs = head
+        self.sent = self.dir / "sent"
+        self.docker_log = self.dir / "docker.log"
+        self.loadavg = self.dir / "loadavg"
+        self.meminfo = self.dir / "meminfo"
+        self.rootless_map = self.dir / "infra-rootless.json"
+        self.meminfo.write_text("MemTotal:        7600000 kB\nMemAvailable:    4600000 kB\n")
+        self.rootless_map.write_text(json.dumps({
+            "front": {"user": "front-run", "sock": "unix:///run/user/1002/docker.sock"},
+            "back_api": {"user": "back-run", "sock": "unix:///run/user/1003/docker.sock"},
+            "back_files": {"user": "back-run", "sock": "unix:///run/user/1003/docker.sock"},
+        }))
+
+    def run_cpu(self, load15, *calls, **stubs):
+        self.loadavg.write_text(f"{load15} {load15} {load15} 2/100 1234\n")
+        env = {**os.environ, "PATH": f"{self.dir}:{os.environ['PATH']}",
+               "HEALTH_STATE_DIR": str(self.dir / "state"),
+               "HEALTH_ROOTLESS_MAP": str(self.rootless_map),
+               "HEALTH_PROC_LOADAVG": str(self.loadavg),
+               "HEALTH_PROC_MEMINFO": str(self.meminfo),
+               "STUB_SENT": str(self.sent),
+               "STUB_DOCKER_LOG": str(self.docker_log), **stubs}
+        script = self.funcs + "\n".join(calls or ("check_cpu", 'render "$PROBLEMS"')) + "\n"
+        return subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True, check=True).stdout
+
+    def messages(self):
+        return self.sent.read_text().split("---\n")[:-1] if self.sent.exists() else []
+
+    def test_rootless_container_shown_instead_of_idle_root_traefik(self):
+        # Системный Docker: только idle traefik; реальная нагрузка — в rootless-группе (сокет общий у 2 проектов,
+        # опрашивается один раз). В тревоге видны контейнер, память, аптайм, команда, процессы, RAM и диск
+        stats = "\n".join([
+            "root|traefik-traefik-1|0.00%|12MiB / 7GiB",
+            "unix:///run/user/1002/docker.sock|front-app-1|0.05%|85MiB / 7GiB",
+            "unix:///run/user/1003/docker.sock|shop-cron-run-abc123|110.18%|350.3MiB / 500MiB",
+            "unix:///run/user/1003/docker.sock|shop-app-1|0.10%|120MiB / 700MiB",
+        ])
+        out = self.run_cpu(
+            "4.02",
+            STUB_STATS=stats,
+            STUB_STATUS="unix:///run/user/1003/docker.sock|shop-cron-run-abc123|Up 1 hour",
+            STUB_CMDS="unix:///run/user/1003/docker.sock|shop-cron-run-abc123|python|manage.py|download_pictures",
+            STUB_PS="91.0 python\n2.6 dockerd\n100.0 ps\n",
+        )
+        self.assertEqual(out.count("• "), 1, out)
+        self.assertIn("• КРИТИЧНО: сервер перегружен: нагрузка 4.02 при 2 CPU\n", out)
+        self.assertIn("Контейнеры: shop-cron-run-abc123 110.18% (350.3MiB/500MiB, Up 1 hour, python manage.py download_pictures)", out)
+        self.assertNotIn("traefik-traefik-1", out)
+        self.assertIn("Процессы: python 91.0%, dockerd 2.6%", out)
+        self.assertNotIn("ps 100", out)
+        self.assertIn("Память: свободно 4.4 из 7.2 ГБ", out)
+        self.assertIn("Диск /: занят на 56% (свободно 185G)", out)
+        stats_calls = [line for line in self.docker_log.read_text().splitlines() if " stats " in line]
+        self.assertEqual(len(stats_calls), 3)   # root + 2 уникальных rootless-сокета
+
+    def test_host_process_overload_without_active_containers(self):
+        # Контейнеры простаивают (0.00%), грузят хост-процессы (postgres, restic): idle-контейнеры не засоряют строку
+        stats = "root|traefik-traefik-1|0.00%|12MiB / 7GiB\nunix:///run/user/1003/docker.sock|shop-app-1|0.10%|120MiB / 700MiB"
+        out = self.run_cpu("2.40", STUB_STATS=stats, STUB_PS="182.4 postgres\n14.2 restic\n0.2 sshd\n")
+        self.assertIn("• Сервер перегружен: нагрузка 2.40 при 2 CPU\n", out)
+        self.assertNotIn("Контейнеры:", out)
+        self.assertIn("Процессы: postgres 182.4%, restic 14.2%", out)
+        self.assertIn("Память: свободно 4.4 из 7.2 ГБ", out)
+
+    def test_hung_rootless_socket_does_not_fail_other_sockets(self):
+        # Один rootless-сокет завис (timeout 124), соседний отвечает: проверка не падает и находит виновника
+        stats = "root|traefik-traefik-1|0.00%|12MiB / 7GiB\nunix:///run/user/1003/docker.sock|worker-1|88.50%|210MiB / 512MiB"
+        out = self.run_cpu(
+            "3.10",
+            STUB_DEAD_SOCK="unix:///run/user/1002/docker.sock",
+            STUB_STATS=stats,
+            STUB_STATUS="unix:///run/user/1003/docker.sock|worker-1|Up 12 minutes",
+            STUB_CMDS="unix:///run/user/1003/docker.sock|worker-1|/usr/local/bin/celery|-A|project|worker|-l|info",
+        )
+        self.assertIn("worker-1 88.50% (210MiB/512MiB, Up 12 minutes, celery worker)", out)
+
+    def test_secrets_ips_urls_and_inline_shells_are_redacted(self):
+        # Команды контейнеров с -c, флагами/паролями, URL, IP и длинными токенами не утекают в Telegram
+        stats = "\n".join([
+            "unix:///run/user/1003/docker.sock|c-sh|95.00%|50MiB / 256MiB",
+            "unix:///run/user/1003/docker.sock|c-py-c|60.00%|40MiB / 256MiB",
+            "unix:///run/user/1003/docker.sock|c-flags|30.00%|30MiB / 256MiB",
+        ])
+        cmds = "\n".join([
+            "unix:///run/user/1003/docker.sock|c-sh|/bin/sh|-c|curl -H 'Authorization: Bearer ghp_TOPSECRET' https://u:p@192.0.2.9/x",
+            "unix:///run/user/1003/docker.sock|c-py-c|/usr/bin/python3|-c|import os; SECRET='hunter2'",
+            "unix:///run/user/1003/docker.sock|c-flags|python|sync.py|--token|SuperSecret123|--password=pw_leak|https://user:pass@example.com/a|198.51.100.77|a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6q7",
+        ])
+        out = self.run_cpu("4.50", STUB_STATS=stats, STUB_CMDS=cmds)
+        self.assertIn("c-sh 95.00% (50MiB/256MiB, sh)", out)
+        self.assertIn("c-py-c 60.00% (40MiB/256MiB, python3)", out)
+        self.assertIn("c-flags 30.00% (30MiB/256MiB, python sync.py)", out)
+        for secret in ("ghp_TOPSECRET", "hunter2", "SuperSecret123", "pw_leak", "user:pass", "192.0.2.9", "198.51.100.77", "a1b2c3d4"):
+            self.assertNotIn(secret, out)
+
+    def test_cpu_deduplication_and_escalation_to_critical(self):
+        # Другие числа нагрузки и другая диагностика не шлют повтор, пока уровень тот же; рост до КРИТИЧНО шлёт переход
+        self.run_cpu("2.30", "check_cpu", "notify_changes",
+                     STUB_STATS="unix:///run/user/1003/docker.sock|a-1|95.00%|100MiB / 500MiB")
+        self.run_cpu("2.85", "check_cpu", "notify_changes",
+                     STUB_STATS="unix:///run/user/1003/docker.sock|b-1|120.00%|200MiB / 500MiB")
+        self.assertEqual(len(self.messages()), 1)
+        self.assertIn("— новое:", self.messages()[0])
+        self.assertIn("Сервер перегружен: нагрузка 2.30 при 2 CPU", self.messages()[0])
+        self.assertIn("a-1 95.00%", self.messages()[0])
+        self.run_cpu("4.10", "check_cpu", "notify_changes",
+                     STUB_STATS="unix:///run/user/1003/docker.sock|b-1|140.00%|200MiB / 500MiB")
+        self.assertEqual(len(self.messages()), 2)
+        self.assertIn("КРИТИЧНО: сервер перегружен: нагрузка 4.10 при 2 CPU", self.messages()[1])
+        self.assertIn("— прошло:", self.messages()[1])
+        self.assertEqual(self.run_cpu("0.80"), "")   # ниже порога — тишина
+
+
 @unittest.skipUnless(shutil.which("git") and shutil.which("ssh-keygen"), "нужны git и ssh-keygen")
 class SignedUpgrade(unittest.TestCase):
     """infra tag-signed: infra upgrade ставит только тег, подписанный ключом из SIGNERS текущей версии."""
