@@ -24,6 +24,7 @@ build_image:
     - name: docker:29-dind
       alias: docker
   variables:
+    GIT_DEPTH: "50"
     DOCKER_HOST: tcp://docker:2376
     DOCKER_TLS_CERTDIR: /certs
     DOCKER_TLS_VERIFY: "1"
@@ -32,10 +33,19 @@ build_image:
     - if: '$CI_COMMIT_BRANCH == "main" || $CI_COMMIT_BRANCH == "dev"'
   script:
     - |
+      command -v git >/dev/null 2>&1 || apk add --no-cache git >/dev/null 2>&1 || true
+      git config --global --add safe.directory "$PWD" 2>/dev/null || true
+      commit_subject=""
+      if git rev-parse --verify -q HEAD^2 >/dev/null 2>&1; then
+        commit_subject=$(git log --no-merges --format=%s HEAD^1..HEAD^2 2>/dev/null | tr -d '\r' | awk 'NF { printf "%s%s", (n++ ? "; " : ""), $0 }')
+      fi
+      [ -n "$commit_subject" ] || commit_subject="${CI_COMMIT_TITLE:-$(git log -1 --format=%s 2>/dev/null | tr -d '\r\n' || true)}"
       printf '%s' "$CI_REGISTRY_PASSWORD" | docker login "$CI_REGISTRY" --username "$CI_REGISTRY_USER" --password-stdin
       docker build --pull \
         --label "org.opencontainers.image.revision=$CI_COMMIT_SHA" \
         --label "org.opencontainers.image.version=" \
+        --label "infra.commit.subject=$commit_subject" \
+        --label "infra.commit.branch=${CI_COMMIT_BRANCH:-$CI_COMMIT_REF_SLUG}" \
         --tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" .
       docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
       docker tag "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA" "$CI_REGISTRY_IMAGE:$CI_COMMIT_REF_SLUG"

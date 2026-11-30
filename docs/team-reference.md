@@ -104,7 +104,19 @@ HTTPS-адрес репозитория на GitHub.com, а `org.opencontainers.
 Ветку в скобках после имени проекта (`shop (main)`) бот берёт из тега `DEPLOY_IMAGE` автоматически
 (или из необязательной метки `infra.commit.branch`, если имя ветки отличается от Docker-тега).
 Чтобы бот показал заголовок коммита второй строкой, добавьте метку `infra.commit.subject`.
-Для сборки через `docker build` подойдёт аргумент `--label "infra.commit.subject=$(git log -1 --format=%s)"`.
+Для обычных коммитов достаточно `git log -1 --format=%s`, а чтобы при merge-коммитах
+(`Merge branch …`, «Влить ветку …») в Telegram приходили заголовки самих влитых коммитов
+(требуется `fetch-depth: 50` или `0` в checkout / `GIT_DEPTH: "50"` в GitLab CI), вычисляйте её так:
+
+```sh
+commit_subject=""
+if git rev-parse --verify -q HEAD^2 >/dev/null 2>&1; then
+  commit_subject=$(git log --no-merges --format=%s HEAD^1..HEAD^2 2>/dev/null | tr -d '\r' | awk 'NF { printf "%s%s", (n++ ? "; " : ""), $0 }')
+fi
+[ -n "$commit_subject" ] || commit_subject=$(git log -1 --format=%s | tr -d '\r\n')
+```
+
+и передавайте `--label "infra.commit.subject=$commit_subject"` в `docker build`.
 
 Доступ на push позволяет запускать Compose из образа с правами проекта. Для общего Docker
 это права root на сервере. Для rootless-проекта это права его служебного пользователя,
