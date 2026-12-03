@@ -10,6 +10,8 @@
 
 ## Не выпущено
 
+## v2.6.1 — 2026-12-03 — Фикс пути конфигурации Cyrus SASL в Postfix на Ubuntu 26.04
+
 - В роли `mail` явно задан `cyrus_sasl_config_path = /etc/postfix/sasl` в `main.cf`: на Ubuntu 26.04
   (Postfix 3.10) без этой директивы Cyrus SASL не читал `/etc/postfix/sasl/smtpd.conf` и искал `/etc/sasldb2`.
 
