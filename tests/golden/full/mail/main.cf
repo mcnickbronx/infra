@@ -35,6 +35,7 @@ smtp_tls_session_cache_database = btree:${data_directory}/smtp_scache
 smtp_tls_loglevel = 1
 
 # SASL через Cyrus auxprop (sasldb2): без Dovecot и без отдельного демона saslauthd.
+cyrus_sasl_config_path = /etc/postfix/sasl
 smtpd_sasl_auth_enable = yes
 smtpd_sasl_type = cyrus
 smtpd_sasl_path = smtpd

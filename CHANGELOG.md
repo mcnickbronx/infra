@@ -10,6 +10,9 @@
 
 ## Не выпущено
 
+- В роли `mail` явно задан `cyrus_sasl_config_path = /etc/postfix/sasl` в `main.cf`: на Ubuntu 26.04
+  (Postfix 3.10) без этой директивы Cyrus SASL не читал `/etc/postfix/sasl/smtpd.conf` и искал `/etc/sasldb2`.
+
 ## v2.6.0 — 2026-12-03 — Опциональная отправка почты (send-only Postfix + OpenDKIM)
 
 - Добавлена опциональная роль `roles/mail` (`mail.enabled: true` в `server.yml`, по умолчанию выключена):
