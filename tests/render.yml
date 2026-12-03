@@ -32,6 +32,17 @@
       - monitoring/health-check.sh
       - monitoring/health-check-summary.timer
       - rootless/infra0.service
+      - mail/main.cf
+      - mail/master.cf
+      - mail/sasl-smtpd.conf
+      - mail/sender_login_maps
+      - mail/opendkim.conf
+      - mail/key.table
+      - mail/signing.table
+      - mail/trusted.hosts
+      - mail/config.json
+      - mail/projects.json
+      - mail/postfix-rootless.conf
     # Вычисляемые значения (derived.yml): от них зависят все правила доступа
     derived:
       host_people: "{{ host_people }}"
@@ -47,6 +58,14 @@
       people_groups: "{{ people_groups }}"
       rootless_projects: "{{ rootless_projects }}"
       rootless_group_of: "{{ rootless_group_of }}"
+      mail_enabled: "{{ mail_enabled }}"
+      mail_hostname: "{{ mail_hostname }}"
+      mail_dkim_selector: "{{ mail_dkim_selector }}"
+      mail_rate_limit_per_min: "{{ mail_rate_limit_per_min }}"
+      mail_domains: "{{ mail_domains }}"
+      mail_project_info: "{{ mail_project_info }}"
+      mail_has_rootful_projects: "{{ mail_has_rootful_projects }}"
+      mail_has_rootless_projects: "{{ mail_has_rootless_projects }}"
       # Умолчания, которые читают только задачи ролей (в шаблонах их нет): без этих строк пропажу
       # или другое число в group_vars офлайн не видно, а apply на сервере падает или меняет владельцев файлов
       docker_major_version: "{{ docker_major_version }}"

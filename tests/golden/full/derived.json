@@ -30,6 +30,32 @@
         "shop",
         "crm"
     ],
+    "mail_dkim_selector": "infra",
+    "mail_domains": [
+        "lab.fixture.test",
+        "notify.fixture.test",
+        "shop.fixture.test"
+    ],
+    "mail_enabled": true,
+    "mail_has_rootful_projects": true,
+    "mail_has_rootless_projects": true,
+    "mail_hostname": "mail.fixture.test",
+    "mail_project_info": {
+        "lab": {
+            "domains": [
+                "lab.fixture.test"
+            ],
+            "from": "bot@lab.fixture.test"
+        },
+        "shop": {
+            "domains": [
+                "notify.fixture.test",
+                "shop.fixture.test"
+            ],
+            "from": "noreply@shop.fixture.test"
+        }
+    },
+    "mail_rate_limit_per_min": 60,
     "people_groups": {
         "dina": [
             "devs",

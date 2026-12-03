@@ -1,0 +1,4 @@
+expect_error: "при enabled: true нужен настоящий домен hostname"
+mail:
+  enabled: true
+  hostname: mail.example.com

@@ -1,0 +1,9 @@
+# Управляется Ansible (роль mail).
+# Домен отправителя → разрешённые SASL-логины (с realm и без).
+{% for d in mail_domains %}
+{% set ns = namespace(users=[]) %}
+{% for p, info in mail_project_info | dictsort if d in info.domains %}
+{% set ns.users = ns.users + [p, p ~ '@' ~ mail_hostname] %}
+{% endfor %}
+/@{{ d | replace('.', '\.') }}$/ {{ ns.users | join(', ') }}
+{% endfor %}

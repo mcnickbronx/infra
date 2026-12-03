@@ -1,0 +1,5 @@
+expect_error: "неизвестные ключи"
+mail:
+  enabled: true
+  hostname: mail.fixture.test
+  relay_host: smtp.fixture.test

@@ -1,0 +1,82 @@
+# Проверки описания почты (mail: в server.yml и projects.<проект>.mail).
+# Только статика — без DNS и сети, чтобы работало в tests/render.yml и tests/invalid.yml.
+# Живые проверки PTR, порта 25, SPF/DKIM/DMARC и DNSBL делает sudo infra-mail check.
+
+- name: mail в server.yml — словарь с известными ключами
+  vars:
+    known: [enabled, hostname, dkim_selector, rate_limit_per_min]
+    extra: "{{ (mail | list | difference(known)) if mail is mapping else [] }}"
+  ansible.builtin.assert:
+    that:
+      - mail is mapping
+      - extra | length == 0
+    fail_msg: >-
+      mail в {{ infra_dir }}/server.yml: {{ ('неизвестные ключи ' ~ extra | string ~ ' — известные: ' ~ known | join(', '))
+      if mail is mapping else 'должен быть словарём (enabled, hostname, dkim_selector, rate_limit_per_min)' }}
+    quiet: true
+
+- name: mail.enabled — true или false
+  ansible.builtin.assert:
+    that: mail.enabled is not defined or mail.enabled is boolean
+    fail_msg: "mail.enabled в {{ infra_dir }}/server.yml — true или false, без кавычек"
+    quiet: true
+
+- name: При включённой почте заданы корректные hostname, dkim_selector и rate_limit_per_min
+  vars:
+    fqdn_re: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+\Z'
+    sel_re: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\Z'
+  ansible.builtin.assert:
+    that:
+      - mail.hostname is defined and mail.hostname is string
+      - mail.hostname | lower is match(fqdn_re)
+      - mail.hostname | lower is not search('замените|(^|\.)example\.(com|org|net)\Z')
+      - mail.dkim_selector is not defined or (mail.dkim_selector is string and mail.dkim_selector | lower is match(sel_re))
+      - mail.rate_limit_per_min is not defined or (mail.rate_limit_per_min is not boolean
+        and (mail.rate_limit_per_min | string) is match('^[0-9]+\Z')
+        and mail.rate_limit_per_min | int >= 1 and mail.rate_limit_per_min | int <= 10000)
+    fail_msg: >-
+      mail в {{ infra_dir }}/server.yml: при enabled: true нужен настоящий домен hostname (совпадает с PTR,
+      не example.com); dkim_selector — строчные буквы, цифры и - (по умолчанию infra);
+      rate_limit_per_min — целое от 1 до 10000 (по умолчанию 60)
+    quiet: true
+  when: mail_enabled
+
+- name: Почта у проектов задана только при включённом mail.enabled
+  ansible.builtin.assert:
+    that: mail_projects | length == 0 or mail_enabled
+    fail_msg: >-
+      У проектов {{ mail_projects | map(attribute='key') | list | join(', ') }} задан блок mail,
+      но mail.enabled не включён в {{ infra_dir }}/server.yml
+    quiet: true
+
+- name: У проектов с почтой корректные from и domains
+  vars:
+    known: [from, domains]
+    email_re: '^[a-zA-Z0-9._%+-]+@[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+\Z'
+    fqdn_re: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+\Z'
+    m: "{{ item.value.mail }}"
+    from_ok: "{{ m is mapping and m.from is defined and m.from is string
+                 and (m.from | lower) is match(email_re)
+                 and (m.from | lower) is not search('замените|@example\\.(com|org|net)\\Z') }}"
+    from_dom: "{{ (m.from | lower).split('@')[1] if from_ok else '' }}"
+    doms_defined: "{{ m is mapping and m.domains is defined }}"
+    doms_list: "{{ m.domains if (doms_defined and m.domains is sequence and m.domains is not string and m.domains is not mapping) else [] }}"
+    doms_bad: >-
+      {{ (doms_list | reject('string') | list)
+         + (doms_list | select('string') | map('lower') | reject('match', fqdn_re) | list)
+         + (doms_list | select('string') | map('lower') | select('search', 'замените|(^|\\.)example\\.(com|org|net)\\Z') | list) }}
+  ansible.builtin.assert:
+    that:
+      - m is mapping
+      - m.keys() | difference(known) | length == 0
+      - from_ok
+      - not doms_defined or (m.domains is sequence and m.domains is not string and m.domains is not mapping and doms_list | length > 0)
+      - not doms_defined or doms_bad | length == 0
+      - not doms_defined or from_dom in (doms_list | select('string') | map('lower') | list)
+    fail_msg: >-
+      Проект '{{ item.key }}': mail — словарь с ключами from (настоящий email, например noreply@domain.ru)
+      и необязательным списком domains (домены отправителя, должен включать домен из from)
+    quiet: true
+  loop: "{{ mail_projects }}"
+  loop_control:
+    label: "{{ item.key }}"

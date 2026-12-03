@@ -6,6 +6,11 @@ access_link_host: access.fixture.test
 access_link_hours: 12
 dns_servers: [192.0.2.53, "2001:db8::53"]
 watch_sites: ["https://shop.other.test/", "https://back.shop.other.test/api/health"]
+mail:
+  enabled: true
+  hostname: mail.fixture.test
+  dkim_selector: infra
+  rate_limit_per_min: 60
 
 docker_users: [dina]
 projects:
@@ -20,6 +25,9 @@ projects:
     memory: 4g
     cpus: 2
     devs: [dina]
+    mail:
+      from: noreply@shop.fixture.test
+      domains: [shop.fixture.test, notify.fixture.test]
   crm:
     net: 12
     db: postgres
@@ -42,6 +50,8 @@ projects:
     autodeploy: true              # участникам проекта без root docker_users не нужен
     image: ghcr.io/example/lab
     devs: [kira]
+    mail:
+      from: bot@lab.fixture.test
   api_one:                        # группа back: один Docker без root на два проекта
     net: 31
     db: postgres

@@ -129,6 +129,8 @@ infra init     # имя сервера, email для Let's Encrypt, ваши SSH
 | `sudo project-backup <проект>` | снимок проекта сейчас; вернуть — `project-restore` (`ADMIN.md`) |
 | `sudo project-db-env <проект>` | доступ к базе — в `.env` проекта, пароль на экран не выводится |
 | `sudo project-db-copy <проект> <проект>_dev` | заменить базу dev копией прод-базы |
+| `sudo project-mail-env <проект>` | доступ к локальной почте (SMTP) — в `.env` проекта (при `mail.enabled: true`) |
+| `sudo infra-mail check` | диагностика почты: службы, порты, PTR/A, SPF/DKIM/DMARC, DNSBL, очередь (`dns`, `test`, `queue`) |
 | `sudo infra-access link` | ссылка доступа: SSH с текущего IP на сутки |
 
 Все команды и рецепты — `ADMIN.md`.
@@ -160,6 +162,8 @@ infra init     # имя сервера, email для Let's Encrypt, ваши SSH
 | `ADMIN.md` | администратор | что править на сервере и какие команды запускать: сервер, проект, человек, обновления, восстановление |
 | [`TEAM.md`](TEAM.md) | разработчик с доступом к проекту | SSH/SFTP, файлы, основные команды Docker, подключение к базе |
 | [Справочник разработчика](docs/team-reference.md) | разработчик, который настраивает проект | шаблоны Compose, выкладка, cron, домены, PostgreSQL |
+| [Наблюдаемость](docs/observability.md) | администратор, техлид | метрики, сбор ошибок и логи: уровни зрелости и граница между `infra` и проектами |
+| [Почта (send-only)](docs/mail.md) | администратор | опциональная отправка транзакционных писем с сервера (`roles/mail`: Postfix + OpenDKIM) |
 | `DECISIONS.md` | все | почему сделано именно так и что отклонили |
 | `CHANGELOG.md` | администраторы | что нового в версии движка и что сделать на сервере при обновлении |
 
@@ -242,6 +246,7 @@ Ansible работает на самом сервере (`-c local`): коман
 | `crowdsec` | бан атакующих по логам SSH и Traefik прямо в файрволе, на всех портах; ваши IP, IP участников и самого сервера не банятся | `/etc/crowdsec/acquis.d/traefik.yaml`, `/etc/crowdsec/parsers/s02-enrich/ansible-admin-whitelist.yaml`, allowlist `infra` |
 | `users` | аккаунты участников, SSH-ключи, группы, команда `go` | `/home/<человек>`, блок `Match Group devs` в `/etc/ssh/sshd_config` |
 | `project` | папки проектов и права, лимиты (systemd slice), `project-compose`, `project-db-env`, автовыкладка | `/srv/projects/<проект>/`, `proj-<проект>.slice`, `project-deploy@<проект>.timer` |
+| `mail` | опциональный send-only релей (при `mail.enabled: true`): Postfix на `587` с SASL без входящего `25`, подпись OpenDKIM, `project-mail-env`, `infra-mail` | `/etc/postfix/`, `/etc/opendkim/`, `/etc/infra-mail/`, `/usr/local/bin/project-mail-env`, `/usr/local/bin/infra-mail` |
 | `access` | ссылка доступа: SSH текущему IP открывшего на сутки; страница без прав, правило ufw — root, по сроку убирает таймер | `/etc/infra-access/config.json`, `infra-access`, `infra-access-web.service`, `infra-access.path`, `infra-access-expire.timer`, `dynamic/infra-access.yml` Traefik |
 | `backup` | каждую ночь — снимок каждого проекта (файлы, тома, дамп базы) и копия в S3; проектам с `backup_hourly` — ещё и каждые `backup_every` минут (сразу в S3); копия прод-базы в `*_dev`, дамп базы к себе | `/etc/restic/`, `/var/backups/restic`, `backup.timer`, `backup-hourly.timer`, `project-backup`, `project-restore`, `project-db-copy`, `project-db-dump`, `backup-s3-copy` |
 | `monitoring` | каждые 10 минут health-check: диск, CPU, память, упавшие службы, упавшие и нездоровые контейнеры, сайты, которые не отвечают с самого сервера (5xx, таймаут; у `back.<домен>` — `/api/health` не 200), страницы другого сервера (`watch_sites`), порты мимо файрвола, тома вне бэкапа, сертификаты, неудачная автовыкладка, ночной бэкап и частые снимки, давно не запускали `update.yml`; о новом и прошедшем — в Telegram, утром — сводка | `/usr/local/bin/health-check.sh`, `/usr/local/sbin/infra-notify`, `health-check.timer`, `health-check-summary.timer` |

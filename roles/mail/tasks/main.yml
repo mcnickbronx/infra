@@ -1,0 +1,11 @@
+# Опциональный send-only релей (Postfix + OpenDKIM, docs/mail.md).
+# По умолчанию выключен (mail.enabled: false): на сервере ничего не ставится.
+# Если почта была включена раньше и затем выключена — cleanup.yml остановит службы и закроет UFW.
+
+- name: Настройка send-only почты
+  ansible.builtin.include_tasks: setup.yml
+  when: mail_enabled
+
+- name: Выключение почты (если ранее была включена движком)
+  ansible.builtin.include_tasks: cleanup.yml
+  when: not mail_enabled

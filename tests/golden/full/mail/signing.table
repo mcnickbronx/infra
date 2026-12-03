@@ -1,0 +1,4 @@
+# Управляется Ansible (роль mail).
+*@lab.fixture.test infra._domainkey.lab.fixture.test
+*@notify.fixture.test infra._domainkey.notify.fixture.test
+*@shop.fixture.test infra._domainkey.shop.fixture.test

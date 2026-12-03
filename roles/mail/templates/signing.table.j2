@@ -1,0 +1,4 @@
+# Управляется Ansible (роль mail).
+{% for d in mail_domains %}
+*@{{ d }} {{ mail_dkim_selector }}._domainkey.{{ d }}
+{% endfor %}

@@ -18,6 +18,8 @@ INFRA=$ENGINE/infra
 PROJECTS=/etc/restic/projects.json    # проекты сервера: имя и база (пишет apply)
 DEPLOY=/var/lib/project-deploy        # состояние автовыкладки, замок <проект>.lock
 SECRETS=/etc/infra/secrets.yml
+MAIL_CONFIG=/etc/infra-mail/config.json
+MAIL_PROJECTS=/etc/infra-mail/projects.json
 
 [ "$(id -u)" = 0 ] || { echo "infra: нужен root: sudo infra" >&2; exit 1; }
 
@@ -93,23 +95,29 @@ page() { if [ -f "$1" ]; then less +G "$1"; else say "Пока нет: $1"; fi; 
 
 # ---------- Сервер ----------
 main() {
+  local items
   while :; do
     BACK=Выход
-    menu "Стрелки и Enter — выбрать, Esc — выход" \
-      status   "Состояние сервера" \
-      projects "Проекты: контейнеры, логи, выкладка, бэкапы" \
-      edit     "Настройки: проекты, люди, лимиты (server.yml)" \
-      secrets  "Ключи: S3, ghcr, Telegram (secrets.yml)" \
-      apply    "Применить настройки — сначала покажет, что изменится" \
-      update   "Обновления: Docker, Postgres, пакеты (новое ядро — перезагрузка)" \
-      upgrade  "Новая версия движка" \
-      journals "Журналы: события, бэкап, проверки, apply, входы" \
-      diag     "Диагностика: диск, память и процессор, Postgres" \
-      telegram "Уведомления в Telegram: проверить, найти чат" \
-      bans     "Баны CrowdSec: кто забанен, разбанить IP" \
-      access   "Доступ по ссылке: ссылка, открытые IP" \
-      verify   "Проверить сервер (только читает)" \
-      reboot   "Перезагрузить сервер" || return 0
+    items=(
+      status   "Состояние сервера"
+      projects "Проекты: контейнеры, логи, выкладка, бэкапы"
+      edit     "Настройки: проекты, люди, лимиты (server.yml)"
+      secrets  "Ключи: S3, ghcr, Telegram (secrets.yml)"
+      apply    "Применить настройки — сначала покажет, что изменится"
+      update   "Обновления: Docker, Postgres, пакеты (новое ядро — перезагрузка)"
+      upgrade  "Новая версия движка"
+      journals "Журналы: события, бэкап, проверки, apply, входы"
+      diag     "Диагностика: диск, память и процессор, Postgres"
+      telegram "Уведомления в Telegram: проверить, найти чат"
+      bans     "Баны CrowdSec: кто забанен, разбанить IP"
+      access   "Доступ по ссылке: ссылка, открытые IP"
+    )
+    [ -f "$MAIL_CONFIG" ] && items+=(mail "Почта: DNS-записи, диагностика, очередь, тестовое письмо")
+    items+=(
+      verify   "Проверить сервер (только читает)"
+      reboot   "Перезагрузить сервер"
+    )
+    menu "Стрелки и Enter — выбрать, Esc — выход" "${items[@]}" || return 0
     case $REPLY in
       status) run "sudo infra status" "$INFRA" status ;;
       projects) projects ;;
@@ -125,6 +133,7 @@ main() {
       telegram) telegram ;;
       bans) bans ;;
       access) access ;;
+      mail) mail_menu ;;
       verify) run "sudo infra run tests/verify.yml" "$INFRA" run tests/verify.yml ;;
       reboot) reboot_server ;;
     esac
@@ -134,6 +143,7 @@ main() {
 # ---------- Проекты ----------
 autodeploy() { systemctl is-enabled -q "project-deploy@$1.timer" 2>/dev/null; }
 has_db() { jq -e --arg n "$1" 'any(.[]; .name == $n and .db == "postgres")' "$PROJECTS" >/dev/null; }
+has_mail() { [ -f "$MAIL_PROJECTS" ] && jq -e --arg n "$1" 'has($n)' "$MAIL_PROJECTS" >/dev/null 2>&1; }
 
 # Строка проекта в списке: контейнеры (кроме разовых — compose run; нездоровые — не работают), автовыкладка
 project_line() {
@@ -184,6 +194,7 @@ project() {
     has_db "$p" && items+=(dbenv "Доступ к базе — в .env проекта" dbpass "Сменить пароль базы")
     # Копия базы — только в проекты *_dev (защита прода, как в project-db-copy)
     has_db "$p" && [[ $p == *_dev ]] && items+=(dbcopy "Заменить базу копией другого проекта (прод → dev)…")
+    has_mail "$p" && items+=(mailenv "Доступ к почте — в .env проекта" mailpass "Сменить пароль почты")
     BACK=Назад
     menu "Проект $p" "${items[@]}" || return 0
     case $REPLY in
@@ -208,6 +219,8 @@ project() {
       dbenv) dbenv "$p" ;;
       dbpass) dbpass "$p" ;;
       dbcopy) dbcopy "$p" ;;
+      mailenv) mailenv "$p" ;;
+      mailpass) mailpass "$p" ;;
     esac
   done
 }
@@ -580,6 +593,83 @@ db_env() {
   read -r -p "Пересоздать контейнеры $1, чтобы они прочитали новые строки? [y/N] " a || a=""
   [[ $a =~ ^[yYдД] ]] || return 0
   containers "$1" "пересоздание после project-db-env" up -d --force-recreate
+}
+
+# ---------- Почта ----------
+mail_menu() {
+  [ -f "$MAIL_CONFIG" ] || { say "Почта выключена: включение — mail.enabled: true в server.yml"; return 0; }
+  while :; do
+    BACK=Назад
+    menu "Отправка почты (send-only Postfix + OpenDKIM):" \
+      check "Диагностика: службы, порты, PTR, SPF/DKIM/DMARC, DNSBL" \
+      dns   "DNS-записи: PTR, A, SPF, DKIM, DMARC" \
+      queue "Очередь Postfix" \
+      flush "Повторить отправку очереди (postqueue -f)" \
+      test  "Отправить тестовое письмо от проекта…" \
+      logs  "Журнал Postfix и OpenDKIM (последние 300 строк)" || return 0
+    case $REPLY in
+      check) run "sudo infra-mail check" infra-mail check ;;
+      dns) run "sudo infra-mail dns" infra-mail dns ;;
+      queue) run "sudo infra-mail queue" infra-mail queue ;;
+      flush) run "sudo infra-mail queue flush" infra-mail queue flush ;;
+      test) mail_test ;;
+      logs) view journalctl -u postfix -u opendkim -n 300 --no-pager ;;
+    esac
+  done
+}
+
+mail_test() {
+  local items=() p to
+  for p in $(jq -r 'keys[]' "$MAIL_PROJECTS" 2>/dev/null); do
+    items+=("$p" "$(jq -r --arg p "$p" '.[$p].from' "$MAIL_PROJECTS")")
+  done
+  [ ${#items[@]} -gt 0 ] || { say "Ни у одного проекта нет блока mail: в server.yml"; return 0; }
+  BACK=Назад
+  menu "От какого проекта отправить тестовое письмо?" "${items[@]}" || return 0
+  p=$REPLY
+  input "Куда отправить тестовое письмо от $p? Например: test@yandex.ru или адрес с mail-tester.com:" || return 0
+  to=$REPLY
+  [ -n "$to" ] || return 0
+  run "sudo infra-mail test $p $to" infra-mail test "$p" "$to"
+}
+
+mailenv() {
+  local p=$1 prefix=""
+  [[ $p != *_dev ]] || prefix=DEV_
+  input "Доступ к почте $p — в .env проекта (EMAIL_* и DEFAULT_FROM_EMAIL; прежние строки заменяются), пароль на экран не выводится.\n\nПриставка: пусто — EMAIL_HOST…; DEV_ — DEV_EMAIL_HOST…:" "$prefix" || return 0
+  run "sudo project-mail-env $p $REPLY" mail_env "$p" "$REPLY"
+}
+
+mail_env() {
+  local a
+  project-mail-env "$1" "$2" || return
+  read -r -p "Пересоздать контейнеры $1, чтобы они прочитали новые строки? [y/N] " a || a=""
+  [[ $a =~ ^[yYдД] ]] || return 0
+  containers "$1" "пересоздание после project-mail-env" up -d --force-recreate
+}
+
+mailpass() {
+  local p=$1 prefix=""
+  [[ $p != *_dev ]] || prefix=DEV_
+  input "Новый пароль почты $p: старый перестанет подходить сразу, приложение получит новый после пересоздания контейнеров.\n\nВ .env — с приставкой: пусто — EMAIL_*, DEV_ — DEV_EMAIL_*:" "$prefix" || return 0
+  prefix=$REPLY
+  confirm "Сменить пароль почты $p сейчас?" || return 0
+  run "sudo infra apply -y --tags mail (без строки mail_password_$p), sudo project-mail-env $p $prefix, up -d --force-recreate" \
+    mailpass_run "$p" "$prefix"
+}
+
+mailpass_run() {
+  local p=$1 prefix=$2 old
+  old=$(grep "^mail_password_$p:" "$SECRETS") || { echo "В $SECRETS нет mail_password_$p"; return 1; }
+  sed -i "/^mail_password_$p:/d" "$SECRETS"
+  if ! "$INFRA" apply -y --tags mail; then
+    grep -q "^mail_password_$p:" "$SECRETS" || echo "$old" >> "$SECRETS"
+    echo
+    echo "apply — с ошибкой (причина выше), .env проекта не трогал."
+    return 1
+  fi
+  project-mail-env "$p" "$prefix" || return
+  containers "$p" "пересоздание после смены пароля почты" up -d --force-recreate
 }
 
 main

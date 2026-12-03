@@ -59,6 +59,10 @@ watch_sites: []
 # --- Postgres ---
 postgres_memory_share: 0.4      # доля RAM сервера под кеши Postgres
 
+# --- Почта (send-only Postfix + OpenDKIM; docs/mail.md) ---
+# По умолчанию выключена: ничего не ставится. Включение — mail.enabled: true и mail.hostname в server.yml.
+mail: {}
+
 # --- Ссылка доступа ---
 # Вход по SSH с меняющегося IP (мобильный интернет, поездка): одна секретная ссылка на сервер
 # (sudo infra-access link). Открыть её и нажать кнопку — SSH открыт текущему IP на access_link_hours
@@ -120,6 +124,9 @@ secrets: "{{ secrets_file | default({}) | combine(generated_secrets | default({}
 # {shop: '<пароль>', crm: '<пароль>'} — пароль базы каждого проекта с db; берёт роль postgres
 db_passwords: "{{ dict(db_projects | map(attribute='key')
                        | zip(db_projects | map(attribute='key') | map('regex_replace', '^', 'db_password_') | map('extract', secrets))) }}"
+# {shop: '<пароль>', ...} — SASL-пароль почты каждого проекта с mail; берёт роль mail
+mail_passwords: "{{ dict(mail_projects | map(attribute='key')
+                         | zip(mail_projects | map(attribute='key') | map('regex_replace', '^', 'mail_password_') | map('extract', secrets))) }}"
 postgres_admin_password: "{{ secrets.postgres_admin_password }}"   # вы, пользователь admin_user: все базы, через туннель
 restic_password: "{{ secrets.restic_password }}"
 # Ключи, которые вписывает администратор; пустые ("" или без значения) — не заданы

@@ -1,0 +1,5 @@
+{{ {
+  "hostname": mail_hostname,
+  "dkim_selector": mail_dkim_selector,
+  "rate_limit_per_min": mail_rate_limit_per_min | int
+} | to_nice_json(sort_keys=true) }}

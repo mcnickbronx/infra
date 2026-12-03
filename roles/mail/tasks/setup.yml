@@ -1,0 +1,237 @@
+# Настройка локального send-only релея (Postfix + OpenDKIM) на хосте.
+# Входящий порт 25 отключён в master.cf; контейнеры отправляют на 587 с SASL-логином проекта.
+
+- name: Настройки debconf для неинтерактивной установки Postfix
+  ansible.builtin.debconf:
+    name: postfix
+    question: "{{ item.question }}"
+    value: "{{ item.value }}"
+    vtype: "{{ item.vtype }}"
+  loop:
+    - { question: postfix/main_mailer_type, value: "No configuration", vtype: select }
+    - { question: postfix/mailname, value: "{{ mail_hostname }}", vtype: string }
+
+- name: Пакеты Postfix, Cyrus SASL, OpenDKIM и DNS-утилиты
+  ansible.builtin.apt:
+    name:
+      - postfix
+      - postfix-pcre
+      - libsasl2-modules
+      - sasl2-bin
+      - opendkim
+      - opendkim-tools
+      - bind9-dnsutils
+    state: present
+
+# ---------- Метаданные для скриптов (project-mail-env, infra-mail, infra status, infra-menu) ----------
+- name: Папки настроек и состояния почты
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/infra-mail, mode: "0755" }
+    - { path: /var/lib/infra-mail, mode: "0700" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Описание почты сервера (/etc/infra-mail/config.json и projects.json)
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/infra-mail/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: config.json.j2, dest: config.json }
+    - { src: projects.json.j2, dest: projects.json }
+  loop_control:
+    label: "{{ item.dest }}"
+
+# ---------- OpenDKIM ----------
+- name: Папки OpenDKIM и ключей DKIM
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/opendkim, owner: root, group: root, mode: "0755" }
+    - { path: /etc/opendkim/keys, owner: opendkim, group: opendkim, mode: "0750" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Папки ключей DKIM по доменам
+  ansible.builtin.file:
+    path: "/etc/opendkim/keys/{{ item }}"
+    state: directory
+    owner: opendkim
+    group: opendkim
+    mode: "0750"
+  loop: "{{ mail_domains }}"
+
+- name: Ключи DKIM (2048-бит RSA, по ключу на домен)
+  ansible.builtin.command:
+    argv:
+      - opendkim-genkey
+      - -b
+      - "2048"
+      - -d
+      - "{{ item }}"
+      - -D
+      - "/etc/opendkim/keys/{{ item }}"
+      - -s
+      - "{{ mail_dkim_selector }}"
+    creates: "/etc/opendkim/keys/{{ item }}/{{ mail_dkim_selector }}.private"
+  loop: "{{ mail_domains }}"
+  notify: Restart opendkim
+
+- name: Права на ключи DKIM (приватный — 0600, владелец opendkim)
+  ansible.builtin.file:
+    path: "/etc/opendkim/keys/{{ item.0 }}/{{ mail_dkim_selector }}.{{ item.1.ext }}"
+    owner: opendkim
+    group: opendkim
+    mode: "{{ item.1.mode }}"
+  loop: "{{ mail_domains | product([{'ext': 'private', 'mode': '0600'}, {'ext': 'txt', 'mode': '0644'}]) | list }}"
+  loop_control:
+    label: "{{ item.0 }}/{{ mail_dkim_selector }}.{{ item.1.ext }}"
+  when: not ansible_check_mode
+
+- name: Настройки и таблицы OpenDKIM
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: opendkim.conf.j2, dest: /etc/opendkim.conf }
+    - { src: key.table.j2, dest: /etc/opendkim/key.table }
+    - { src: signing.table.j2, dest: /etc/opendkim/signing.table }
+    - { src: trusted.hosts.j2, dest: /etc/opendkim/trusted.hosts }
+  loop_control:
+    label: "{{ item.dest }}"
+  notify: Restart opendkim
+
+# ---------- Postfix + Cyrus SASL ----------
+- name: Имя почтового узла (/etc/mailname)
+  ansible.builtin.copy:
+    content: "{{ mail_hostname }}\n"
+    dest: /etc/mailname
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart postfix
+
+- name: Папка настроек SASL Postfix
+  ansible.builtin.file:
+    path: /etc/postfix/sasl
+    state: directory
+    owner: root
+    group: postfix
+    mode: "0750"
+
+- name: Настройки Postfix (main.cf, master.cf, SASL, sender_login_maps)
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - { src: main.cf.j2, dest: /etc/postfix/main.cf }
+    - { src: master.cf.j2, dest: /etc/postfix/master.cf }
+    - { src: sasl-smtpd.conf.j2, dest: /etc/postfix/sasl/smtpd.conf }
+    - { src: sender_login_maps.j2, dest: /etc/postfix/sender_login_maps }
+  loop_control:
+    label: "{{ item.dest }}"
+  notify: Restart postfix
+
+- name: Скрипты управления почтой (project-mail-env, infra-mail, infra-mail-sync-sasl)
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - { src: project-mail-env, dest: /usr/local/bin/project-mail-env }
+    - { src: infra-mail, dest: /usr/local/bin/infra-mail }
+    - { src: infra-mail-sync-sasl, dest: /usr/local/sbin/infra-mail-sync-sasl }
+  loop_control:
+    label: "{{ item.dest }}"
+
+# В --check запускаем скрипт с --check, если он и конфиги уже на сервере; иначе он только показан выше
+- name: Скрипт синхронизации SASL уже установлен
+  ansible.builtin.stat:
+    path: /usr/local/sbin/infra-mail-sync-sasl
+  register: mail_sasl_sync_bin
+  check_mode: false
+
+- name: База SASL-пользователей (/etc/postfix/sasl/sasldb2)
+  ansible.builtin.command:
+    argv: "{{ ['/usr/local/sbin/infra-mail-sync-sasl'] + (['--check'] if ansible_check_mode else []) }}"
+  register: mail_sasl_sync
+  changed_when: "'CHANGED' in mail_sasl_sync.stdout"
+  failed_when: mail_sasl_sync.rc not in [0, 1] or (mail_sasl_sync.rc == 1 and not ansible_check_mode)
+  check_mode: false
+  when: not ansible_check_mode or mail_sasl_sync_bin.stat.exists
+
+# Если есть rootless-проекты, Postfix слушает infra0 (10.199.0.1) — стартует после infra-rootless-net
+- name: Папка drop-in systemd для Postfix
+  ansible.builtin.file:
+    path: /etc/systemd/system/postfix.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: mail_has_rootless_projects
+
+- name: Postfix стартует после интерфейса infra0 (проекты без root)
+  ansible.builtin.template:
+    src: postfix-rootless.conf.j2
+    dest: /etc/systemd/system/postfix.service.d/10-infra-rootless.conf
+    owner: root
+    group: root
+    mode: "0644"
+  when: mail_has_rootless_projects
+  notify: Reload systemd
+
+- name: Drop-in infra0 для Postfix убран (нет почтовых проектов без root)
+  ansible.builtin.file:
+    path: /etc/systemd/system/postfix.service.d/10-infra-rootless.conf
+    state: absent
+  when: not mail_has_rootless_projects
+  notify: Reload systemd
+
+# ---------- Файрвол: 587 только из сетей rootful-проектов; 25 снаружи закрыт ----------
+- name: Файрвол — порт 587 доступен только из сетей проектов (172.20.0.0/16)
+  community.general.ufw:
+    rule: allow
+    from_ip: 172.20.0.0/16
+    port: "587"
+    proto: tcp
+    comment: infra-mail
+  when: mail_has_rootful_projects
+
+- name: Файрвол — правило 587 для 172.20.0.0/16 убрано (нет rootful почтовых проектов)
+  community.general.ufw:
+    rule: allow
+    from_ip: 172.20.0.0/16
+    port: "587"
+    proto: tcp
+    delete: true
+  when: not mail_has_rootful_projects
+
+# ---------- Службы ----------
+- name: Службы OpenDKIM и Postfix запущены
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+    daemon_reload: true
+  loop: [opendkim, postfix]
+  when: not ansible_check_mode

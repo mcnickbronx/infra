@@ -1,0 +1,37 @@
+# Выключение почты, если ранее она была включена движком (маркер — /etc/infra-mail/config.json).
+# На сервере, где почту не включали, ничего не делает. Ключи /etc/opendkim/keys не удаляются.
+
+- name: Включалась ли почта движком на этом сервере
+  ansible.builtin.stat:
+    path: /etc/infra-mail/config.json
+  register: mail_managed
+  check_mode: false
+
+- name: Выключение служб и уборка правил почты
+  when: mail_managed.stat.exists
+  block:
+    - name: Службы Postfix и OpenDKIM остановлены и выключены
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop: [postfix, opendkim]
+      failed_when: false
+
+    - name: Файрвол — правило порта 587 для 172.20.0.0/16 убрано
+      community.general.ufw:
+        rule: allow
+        from_ip: 172.20.0.0/16
+        port: "587"
+        proto: tcp
+        delete: true
+
+    - name: Файлы конфигурации и drop-in infra-mail убраны (ключи DKIM сохранены)
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/infra-mail/config.json
+        - /etc/infra-mail/projects.json
+        - /etc/systemd/system/postfix.service.d/10-infra-rootless.conf
+      notify: Reload systemd

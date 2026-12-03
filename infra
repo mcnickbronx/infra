@@ -693,6 +693,14 @@ cmd_status() {
     line=$({ /usr/local/sbin/infra-access list 2>/dev/null || true; } | { grep ' до ' || true; } | sed 's/  *до / до /' | paste -sd ',' - | sed 's/,/, /g')
     echo "Доступ по ссылке: ${line:-сейчас ничего не открыто} (ссылка — sudo infra-access link)"
   fi
+  if [ -f /etc/infra-mail/config.json ]; then
+    local mail_host mail_pf mail_dk mail_q
+    mail_host=$(jq -r '.hostname // ""' /etc/infra-mail/config.json 2>/dev/null || true)
+    systemctl is-active -q postfix 2>/dev/null && mail_pf="ок" || mail_pf="НЕ работает"
+    systemctl is-active -q opendkim 2>/dev/null && mail_dk="ок" || mail_dk="НЕ работает"
+    mail_q=$(find /var/spool/postfix/deferred -type f 2>/dev/null | wc -l | tr -d ' ')
+    echo "Почта: ${mail_host:-включена} · postfix $mail_pf, opendkim $mail_dk · очередь: $mail_q (проверка — sudo infra-mail check)"
+  fi
 
   echo
   if [ ! -s /etc/restic/projects.json ]; then

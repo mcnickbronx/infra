@@ -109,7 +109,7 @@
 # Все ключи с пояснениями — server.yml.example
 - name: У проектов только известные ключи
   vars:
-    known: [net, domains, db, db_conn_limit, db_statement_timeout, memory, cpus, autodeploy, backup_hourly, backup_every, devs, rootless, image]
+    known: [net, domains, db, db_conn_limit, db_statement_timeout, memory, cpus, autodeploy, backup_hourly, backup_every, devs, rootless, image, mail]
   ansible.builtin.assert:
     that: item.value.keys() | difference(known) | length == 0
     fail_msg: >-
@@ -225,6 +225,9 @@
 
 - name: Проверки реестров образов
   ansible.builtin.import_tasks: registries.yml
+
+- name: Проверки почты
+  ansible.builtin.import_tasks: mail.yml
 
 # Группа проектов без root, названная как чужой проект, — это один пользователь <имя>-run и один Docker
 # на двоих: проект оказался бы в группе, где его не ждут

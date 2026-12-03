@@ -1,0 +1,3 @@
+expect_error: "mail.enabled"
+mail:
+  enabled: "yes"

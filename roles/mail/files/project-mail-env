@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Управляется Ansible (роль mail).
+# Доступ к локальному SMTP-релею проекта — в его .env: EMAIL_BACKEND, EMAIL_HOST, EMAIL_PORT,
+# EMAIL_HOST_USER, EMAIL_HOST_PASSWORD, EMAIL_USE_TLS, EMAIL_USE_SSL, DEFAULT_FROM_EMAIL
+# (прежние такие строки заменяются). Пароль на экран не выводится:
+#   sudo project-mail-env shop              # EMAIL_* — боевой проект
+#   sudo project-mail-env shop_dev DEV_     # DEV_EMAIL_* — dev-проект с приставкой
+# Нужен при включении почты у проекта и после смены пароля; затем пересоздать контейнеры:
+#   sudo project-compose shop up -d --force-recreate
+set -euo pipefail
+NAME=${1:?Использование: project-mail-env <проект> [приставка, например DEV_]}
+PREFIX=${2:-}
+PROJ=/srv/projects/$NAME
+ENV_FILE=$PROJ/web/.env
+MAIL_PROJECTS=/etc/infra-mail/projects.json
+SECRETS=/etc/infra/secrets.yml
+die() { echo "project-mail-env: $*" >&2; exit 1; }
+
+[[ $NAME =~ ^[a-z][a-z0-9_]*$ ]] || die "имя проекта — строчные латинские буквы, цифры и _"
+[[ $PREFIX =~ ^[A-Z0-9_]*$ ]] || die "приставка — заглавные латинские буквы, цифры и _ (например DEV_)"
+[ -f "$MAIL_PROJECTS" ] || die "почта на сервере выключена (нет $MAIL_PROJECTS)"
+FROM=$(jq -r --arg p "$NAME" '.[$p].from // empty' "$MAIL_PROJECTS")
+[ -n "$FROM" ] || die "у проекта $NAME не настроена почта (нет mail: в /etc/infra/server.yml)"
+PASSWORD=$(sed -nE "s/^mail_password_$NAME:[[:space:]]*\"?([^\"]*)\"?[[:space:]]*$/\1/p" "$SECRETS")
+[ -n "$PASSWORD" ] || die "нет mail_password_$NAME в $SECRETS — выполните sudo infra apply"
+# Проект без root (rootless) видит Postfix по адресу на infra0, остальные — по шлюзу своей сети
+HOST=$(project-docker-host "$NAME" db_host)
+[ -n "$HOST" ] || HOST=$(docker network inspect "proj-$NAME" -f '{{(index .IPAM.Config 0).Gateway}}')
+[ -n "$HOST" ] || die "не удалось определить адрес хоста для проекта $NAME"
+
+# Безопасная перезапись .env (как в project-db-env): временный файл в папке проекта (пишет только root),
+# проверка отсутствия ссылок, сохранение владельца, прав и ACL, атомарная замена mv -fT.
+[ "$(stat -c %u -- "$PROJ")" = "$(id -u)" ] && (( (8#$(stat -c %a -- "$PROJ") & 8#022) == 0 )) ||
+  die "в папку $PROJ пишет не только root — временный .env туда не кладу; права вернёт sudo infra apply"
+[ -L "$ENV_FILE" ] && die "$ENV_FILE — ссылка, а не файл: root не пишет пароль по ссылке"
+[ -f "$ENV_FILE" ] || die "нет $ENV_FILE — сначала .env проекта"
+changed="$ENV_FILE меняли, пока root его переписывал, — ничего не менял, повторите"
+before=$(stat -c '%i %u %g %a %F' -- "$ENV_FILE") || die "$changed"
+read -r _ uid gid mode _ <<<"$before"
+TMP=$(mktemp "$PROJ/.env.XXXXXX")
+trap 'rm -f "$TMP"' EXIT
+dd if="$ENV_FILE" iflag=nofollow,nonblock status=none |
+  { grep -vE "^${PREFIX}(EMAIL_(BACKEND|HOST|PORT|HOST_USER|HOST_PASSWORD|USE_TLS|USE_SSL)|DEFAULT_FROM_EMAIL)=" || true; } > "$TMP" ||
+  die "$changed"
+printf '%sEMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend\n%sEMAIL_HOST=%s\n%sEMAIL_PORT=587\n%sEMAIL_HOST_USER=%s\n%sEMAIL_HOST_PASSWORD=%s\n%sEMAIL_USE_TLS=False\n%sEMAIL_USE_SSL=False\n%sDEFAULT_FROM_EMAIL=%s\n' \
+  "$PREFIX" "$PREFIX" "$HOST" "$PREFIX" "$PREFIX" "$NAME" "$PREFIX" "$PASSWORD" "$PREFIX" "$PREFIX" "$PREFIX" "$FROM" >> "$TMP"
+chown "$uid:$gid" "$TMP"
+getfacl -n -p -- "$ENV_FILE" | setfacl --set-file=- "$TMP" || die "$changed"
+chmod "$mode" "$TMP"
+[ "$(stat -c '%i %u %g %a %F' -- "$ENV_FILE")" = "$before" ] || die "$changed"
+mv -fT "$TMP" "$ENV_FILE"
+echo "${PREFIX}EMAIL_* и ${PREFIX}DEFAULT_FROM_EMAIL в $ENV_FILE обновлены. Контейнеры увидят их после: sudo project-compose $NAME up -d --force-recreate"

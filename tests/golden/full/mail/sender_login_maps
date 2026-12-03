@@ -1,0 +1,5 @@
+# Управляется Ansible (роль mail).
+# Домен отправителя → разрешённые SASL-логины (с realm и без).
+/@lab\.fixture\.test$/ lab, lab@mail.fixture.test
+/@notify\.fixture\.test$/ shop, shop@mail.fixture.test
+/@shop\.fixture\.test$/ shop, shop@mail.fixture.test

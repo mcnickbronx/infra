@@ -63,3 +63,37 @@ ssh_allowed_ips: "{{ (admin_ips + people_ips) | unique }}"
 # Свой адрес сервера — IPv4 основного интерфейса (факты Ansible). CrowdSec его не банит: проект
 # без root ходит к своим доменам с публичного IPv4 сервера (DECISIONS.md, «CrowdSec»)
 server_ips: "{{ [ansible_facts['default_ipv4']['address'] | default('')] | select | list }}"
+
+# Почта (опциональный send-only Postfix + OpenDKIM, docs/mail.md). Включается mail.enabled: true
+mail_enabled: "{{ (mail.enabled | default(false)) is sameas true if mail is mapping else false }}"
+mail_hostname: "{{ mail.hostname | default('') | lower if (mail is mapping and mail.hostname is defined and mail.hostname is string) else '' }}"
+mail_dkim_selector: >-
+  {{ mail.dkim_selector | default('infra') | lower
+     if (mail is mapping and mail.dkim_selector is defined and mail.dkim_selector is string) else 'infra' }}
+mail_rate_limit_per_min: >-
+  {{ mail.rate_limit_per_min | int if (mail is mapping and mail.rate_limit_per_min is defined
+     and (mail.rate_limit_per_min | string) is match('^[0-9]+$')) else 60 }}
+
+# Проекты с правом отправки почты (блок mail: у проекта в server.yml)
+mail_projects: "{{ projects | dict2items | selectattr('value.mail', 'defined') | list }}"
+
+# Нормализованные настройки почты проектов: {проект: {from, domains}}
+mail_project_info: >-
+  {%- set info = {} -%}
+  {%- for p in mail_projects if p.value.mail is mapping -%}
+  {%-   set from_addr = (p.value.mail.from | lower) if (p.value.mail.from is defined and p.value.mail.from is string) else '' -%}
+  {%-   set from_dom = from_addr.split('@')[1] if '@' in from_addr else '' -%}
+  {%-   set raw_doms = p.value.mail.domains if (p.value.mail.domains is defined and p.value.mail.domains is sequence
+                       and p.value.mail.domains is not string and p.value.mail.domains is not mapping)
+                       else ([from_dom] if from_dom else []) -%}
+  {%-   set doms = raw_doms | select('string') | map('lower') | unique | sort | list -%}
+  {%-   set _ = info.update({p.key: {'from': from_addr, 'domains': doms}}) -%}
+  {%- endfor -%}
+  {{ info }}
+
+# Уникальные домены отправителей всех почтовых проектов (для ключей и таблиц OpenDKIM)
+mail_domains: "{{ mail_project_info.values() | map(attribute='domains') | flatten | unique | sort | list }}"
+
+# Есть ли среди почтовых проектов обычные (не rootless) и rootless — от этого зависят интерфейсы Postfix и UFW
+mail_has_rootful_projects: "{{ (mail_projects | map(attribute='key') | difference(rootless_projects) | list | length) > 0 }}"
+mail_has_rootless_projects: "{{ (mail_projects | map(attribute='key') | intersect(rootless_projects) | list | length) > 0 }}"

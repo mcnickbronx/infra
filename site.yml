@@ -55,6 +55,8 @@
       tags: [project]
     - role: rootless      # проекты без root: свой пользователь и свой Docker (rootless: true); уборка, если убрали
       tags: [rootless, project]
+    - role: mail          # опциональный send-only релей (Postfix + OpenDKIM, по умолчанию выключен)
+      tags: [mail]
     - role: backup        # ночные бэкапы restic
       tags: [backup]
     - role: monitoring    # health-check каждые 10 минут: диск, память, упавшие службы и контейнеры...

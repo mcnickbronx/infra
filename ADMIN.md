@@ -883,6 +883,26 @@ root на сервере).
   на сервере: правила ротации файлов — `/etc/logrotate.d/`, самая старая запись journald —
   `sudo journalctl -q | head -1`.
 
+## Отправка почты (send-only)
+
+По умолчанию почтовый релей выключен и ничего не ставит. Включается для сервера в `server.yml`
+блоком `mail:` и для нужных проектов — блоком `mail:` внутри проекта (подробности и DNS — `docs/mail.md`):
+
+```bash
+sudo infra edit                         # добавить mail.enabled: true, hostname и mail: нужным проектам
+sudo infra-mail dns                     # посмотреть PTR/A, SPF, DKIM и DMARC для панели DNS
+sudo infra-mail check                   # проверить службы, порты 25/587, PTR, SPF/DKIM/DMARC и DNSBL
+sudo project-mail-env <проект>          # записать EMAIL_* и DEFAULT_FROM_EMAIL в .env проекта
+sudo project-compose <проект> up -d --force-recreate
+sudo infra-mail test <проект> <email>   # отправить тестовое письмо и проверить SPF/DKIM/DMARC
+```
+
+- Сменить пароль почты проекта — пункт «Сменить пароль почты» в меню `sudo infra` → «Проекты» → проект
+  (или удалить строку `mail_password_<проект>` в `secrets.yml`, запустить `sudo infra apply --tags mail`,
+  затем `sudo project-mail-env <проект>` и пересоздать контейнеры).
+- Выключить почту на сервере — поставить `mail.enabled: false` (или убрать блок `mail:`) и применить:
+  службы остановятся и правило UFW для `587` уйдёт, ключи `/etc/opendkim/keys` останутся на месте.
+
 ## Если движок больше не нужен
 
 Движок только **применяет** настройки. Всё, что он настроил, — обычная конфигурация Linux

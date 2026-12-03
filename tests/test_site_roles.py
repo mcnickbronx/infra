@@ -10,7 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # Порядок — комментарии site.yml («Порядок важен», строка роли access); rootless — после project: web/ проектов
 # создаёт project, rootless открывает её своим контейнерам
 ORDER = [("preflight", "secrets"), ("docker", "traefik"), ("traefik", "crowdsec"), ("base", "access"),
-         ("traefik", "access"), ("users", "project"), ("project", "rootless")]
+         ("traefik", "access"), ("users", "project"), ("project", "rootless"), ("rootless", "mail")]
 
 
 @unittest.skipUnless(importlib.util.find_spec("yaml"), "нужен PyYAML (есть в .venv движка)")

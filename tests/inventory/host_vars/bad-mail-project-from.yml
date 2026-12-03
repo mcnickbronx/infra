@@ -1,0 +1,10 @@
+expect_error: "должен включать домен из from"
+mail:
+  enabled: true
+  hostname: mail.fixture.test
+projects:
+  shop:
+    net: 11
+    mail:
+      from: noreply@other.fixture.test
+      domains: [shop.fixture.test]

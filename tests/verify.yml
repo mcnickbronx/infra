@@ -25,6 +25,7 @@
       - sysstat-collect.timer
     autodeploy_timers: "{{ autodeploy_projects | map('regex_replace', '^', 'project-deploy@') | map('regex_replace', '$', '.timer') | list }}"
     access_units: "{{ ['infra-access-web.service', 'infra-access.path', 'infra-access-expire.timer'] if access_link else [] }}"
+    mail_units: "{{ ['postfix.service', 'opendkim.service'] if mail_enabled else [] }}"
     # Путь, права и владелец — как их ставит роль project
     project_perms: >-
       {%- set r = [['/srv/projects', '711 root:root']] -%}
@@ -43,7 +44,7 @@
     # ---------- Службы ----------
     - name: Состояние служб и таймеров
       ansible.builtin.command:
-        argv: "{{ ['systemctl', 'is-active'] + services + autodeploy_timers + access_units }}"
+        argv: "{{ ['systemctl', 'is-active'] + services + autodeploy_timers + access_units + mail_units }}"
       register: units
       changed_when: false
       failed_when: false
@@ -52,7 +53,7 @@
       ansible.builtin.assert:
         that: units.stdout_lines | select('ne', 'active') | list | length == 0
         fail_msg: >-
-          Не работают: {{ (services + autodeploy_timers + access_units) | zip(units.stdout_lines)
+          Не работают: {{ (services + autodeploy_timers + access_units + mail_units) | zip(units.stdout_lines)
                           | rejectattr(1, 'eq', 'active') | map('join', ' — ') | list }}
         quiet: true
 
@@ -391,6 +392,49 @@
       changed_when: false
       failed_when: pg_cross.rc == 0
       no_log: true
+
+    # ---------- Почта (если включена mail.enabled) ----------
+    - name: Почта — порты, SASL и ключи DKIM
+      when: mail_enabled
+      block:
+        - name: Порт 25 не слушается на приём
+          ansible.builtin.command: ss -lntH '( sport = :25 )'
+          register: mail_port25
+          changed_when: false
+
+        - name: Порт 25 закрыт (send-only)
+          ansible.builtin.assert:
+            that: mail_port25.stdout | trim == ''
+            fail_msg: "Порт 25 открыт на приём: {{ mail_port25.stdout }}"
+            quiet: true
+
+        - name: Ключи DKIM и их права (0600, opendkim)
+          ansible.builtin.command: stat -c '%a %U:%G' "/etc/opendkim/keys/{{ item }}/{{ mail_dkim_selector }}.private"
+          loop: "{{ mail_domains }}"
+          register: mail_dkim_perms
+          changed_when: false
+
+        - name: Приватные ключи DKIM закрыты от чужих
+          ansible.builtin.assert:
+            that: item.stdout == '600 opendkim:opendkim'
+            fail_msg: "Ключ DKIM {{ item.item }}: права {{ item.stdout }}, ждали 600 opendkim:opendkim"
+            quiet: true
+          loop: "{{ mail_dkim_perms.results }}"
+          loop_control:
+            label: "{{ item.item }}"
+
+        - name: База SASL и её права (0640, root:postfix)
+          ansible.builtin.command: stat -c '%a %U:%G' /etc/postfix/sasl/sasldb2
+          register: mail_sasl_perms
+          changed_when: false
+          when: mail_projects | length > 0
+
+        - name: База SASL закрыта от чужих
+          ansible.builtin.assert:
+            that: mail_sasl_perms.stdout == '640 root:postfix'
+            fail_msg: "sasldb2: права {{ mail_sasl_perms.stdout }}, ждали 640 root:postfix"
+            quiet: true
+          when: mail_projects | length > 0
 
     # ---------- Журнал событий ----------
     - name: Журнал событий /var/log/infra.log

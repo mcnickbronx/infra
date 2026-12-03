@@ -1,0 +1,4 @@
+# Управляется Ansible (роль mail).
+infra._domainkey.lab.fixture.test lab.fixture.test:infra:/etc/opendkim/keys/lab.fixture.test/infra.private
+infra._domainkey.notify.fixture.test notify.fixture.test:infra:/etc/opendkim/keys/notify.fixture.test/infra.private
+infra._domainkey.shop.fixture.test shop.fixture.test:infra:/etc/opendkim/keys/shop.fixture.test/infra.private

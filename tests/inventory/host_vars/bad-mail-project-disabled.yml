@@ -1,0 +1,6 @@
+expect_error: "mail.enabled не включён"
+projects:
+  shop:
+    net: 11
+    mail:
+      from: noreply@shop.fixture.test

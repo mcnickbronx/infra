@@ -42,6 +42,8 @@ PROC_MEMINFO=${HEALTH_PROC_MEMINFO:-/proc/meminfo}
 SERVER_IP=192.0.2.1
 # Страницы другого сервера (watch_sites в server.yml; формат проверил preflight): check_watch_sites
 WATCH_SITES=(https://shop.other.test/ https://back.shop.other.test/api/health)
+MAIL_ENABLED=true
+MAIL_DEFERRED_DIR=${HEALTH_MAIL_DEFERRED_DIR:-/var/spool/postfix/deferred}
 
 PROBLEMS=""
 BACKUP_EVENT=""    # один итог для проверки и утренней сводки
@@ -248,6 +250,41 @@ check_rootless() {
   done
   if [ -n "$down" ]; then
     problem "Проекты без root не работают: ${down%, }. sudo systemctl --user -M <проект>-run@ status infra-docker; sudo systemctl status project-traefik@<проект>"
+  fi
+}
+
+# Почта (опциональный send-only релей, роль mail): службы postfix/opendkim, очередь deferred
+# и отсутствие открытых наружу портов 25/587. Адреса и темы писем в Telegram не попадают
+check_mail() {
+  [ "$MAIL_ENABLED" = true ] || return 0
+  local down="" deferred=0 old=0 open25 bad_ufw
+  systemctl is-active -q postfix 2>/dev/null || down+="postfix, "
+  systemctl is-active -q opendkim 2>/dev/null || down+="opendkim, "
+  if [ -n "$down" ]; then
+    problem "Службы почты не работают: ${down%, }" "sudo infra-mail check; sudo journalctl -u postfix -u opendkim -n 30"
+  fi
+  if [ -d "$MAIL_DEFERRED_DIR" ]; then
+    deferred=$(find "$MAIL_DEFERRED_DIR" -type f 2>/dev/null | wc -l | tr -d ' ')
+    old=$(find "$MAIL_DEFERRED_DIR" -type f -mmin +30 2>/dev/null | wc -l | tr -d ' ')
+    if [ "$deferred" -gt 20 ] || [ "$old" -gt 0 ]; then
+      problem "Зависла очередь почты: отложено $deferred писем (старше 30 мин: $old)" "sudo infra-mail queue; sudo journalctl -u postfix -n 40"
+    fi
+  fi
+  open25=$(ss -lntH '( sport = :25 )' 2>/dev/null | awk 'NF { print $4 }' | xargs)
+  if [ -n "$open25" ]; then
+    problem "Порт 25 открыт на приём ($open25) — send-only релей должен его закрывать" "sudo infra apply --tags mail"
+  fi
+  bad_ufw=$(ufw show added 2>/dev/null | awk '
+    /^ufw allow / {
+      sub(/^ufw allow /, "")
+      if ($0 ~ /from (172\.20\.0\.0\/16|127\.)/) next
+      if ($0 ~ /(^| )(25|587)(\/tcp)?( |$)/ || $0 ~ /(^| )port ([0-9,]*,)?(25|587)(,| |$)/) {
+        out = (out ? out "; " : "") $0
+      }
+    }
+    END { print out }')
+  if [ -n "$bad_ufw" ]; then
+    problem "Почтовые порты 25/587 открыты в ufw снаружи: $bad_ufw" "Убрать: sudo ufw delete allow <правило>"
   fi
 }
 
@@ -765,6 +802,7 @@ check_failed_units
 check_dns
 check_ssh_open
 check_rootless
+check_mail
 # Контейнеры — в общем Docker и в Docker каждого проекта без root (rootless: true)
 for DOCKER_HOST in "" $(jq -r '[.[].sock] | unique[]' /usr/local/etc/infra-rootless.json 2>/dev/null); do
   if [ -n "$DOCKER_HOST" ]; then export DOCKER_HOST; else unset DOCKER_HOST; fi

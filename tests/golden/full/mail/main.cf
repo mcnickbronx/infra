@@ -1,0 +1,77 @@
+# Управляется Ansible (роль mail). Send-only релей без входящей почты (docs/mail.md).
+compatibility_level = 3.6
+smtpd_banner = $myhostname ESMTP
+biff = no
+append_dot_mydomain = no
+readme_directory = no
+
+myhostname = mail.fixture.test
+myorigin = $myhostname
+# Корневой домен может совпадать с PTR (например taskrun.ru): локальную доставку
+# запрещаем, иначе письма на *@<домен> не уйдут на внешний MX почтового провайдера.
+mydestination = localhost
+local_transport = error:local delivery is disabled
+alias_maps =
+alias_database =
+virtual_alias_maps =
+relay_domains =
+relayhost =
+
+# Только IPv4: на VDS без настроенного PTR для IPv6 крупные почтовики режут письма.
+inet_protocols = ipv4
+# Есть проекты в общем Docker (172.20.<net>.0/24): порт 587 закрыт UFW снаружи,
+# порт 25 на приём выключен в master.cf, без SASL-логина отправка запрещена.
+inet_interfaces = all
+
+# Сети контейнеров не входят в mynetworks: отправка только с SASL-логином проекта.
+mynetworks = 127.0.0.0/8
+
+# Входящий TLS от контейнеров на локальном 587 не требуем (частный IP, трафик внутри хоста);
+# исходящие письма к внешним MX шифруем по возможности (opportunistic TLS).
+smtpd_tls_security_level = none
+smtp_tls_security_level = may
+smtp_tls_CApath = /etc/ssl/certs
+smtp_tls_session_cache_database = btree:${data_directory}/smtp_scache
+smtp_tls_loglevel = 1
+
+# SASL через Cyrus auxprop (sasldb2): без Dovecot и без отдельного демона saslauthd.
+smtpd_sasl_auth_enable = yes
+smtpd_sasl_type = cyrus
+smtpd_sasl_path = smtpd
+smtpd_sasl_local_domain = $myhostname
+smtpd_sasl_security_options = noanonymous
+broken_sasl_auth_clients = yes
+
+# Проверка отправителя: логин проекта может слать только со своих доменов.
+smtpd_sender_login_maps = pcre:/etc/postfix/sender_login_maps
+smtpd_sender_restrictions =
+    reject_non_fqdn_sender,
+    reject_unknown_sender_domain,
+    reject_sender_login_mismatch,
+    permit_sasl_authenticated,
+    reject
+smtpd_relay_restrictions =
+    permit_sasl_authenticated,
+    reject
+smtpd_recipient_restrictions =
+    reject_non_fqdn_recipient,
+    reject_unknown_recipient_domain,
+    permit_sasl_authenticated,
+    reject
+
+# Ограничение скорости и размера (защита репутации IP при ошибке в цикле или взломе).
+# Для rootless-проектов лимит общий (все приходят с 10.199.0.1).
+anvil_rate_time_unit = 60s
+smtpd_client_event_limit_exceptions = 127.0.0.1
+smtpd_client_message_rate_limit = 60
+message_size_limit = 10485760
+bounce_queue_lifetime = 1d
+maximal_queue_lifetime = 2d
+notify_classes =
+
+# Подпись DKIM через OpenDKIM. При сбое OpenDKIM — tempfail, чтобы письма не улетели
+# без подписи в спам (об упавшей службе и очереди сообщит health-check).
+milter_protocol = 6
+milter_default_action = tempfail
+smtpd_milters = inet:127.0.0.1:8891
+non_smtpd_milters = $smtpd_milters

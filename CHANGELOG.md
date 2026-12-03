@@ -10,6 +10,12 @@
 
 ## Не выпущено
 
+- Добавлена опциональная роль `roles/mail` (`mail.enabled: true` в `server.yml`, по умолчанию выключена):
+  локальный send-only релей (Postfix на порту `587` с Cyrus SASL без входящего порта `25`, OpenDKIM,
+  защита от отправки с чужого домена, поддержка `rootless` через `infra0` и обычных Docker-сетей),
+  команды `project-mail-env` и `infra-mail` (`status`, `dns`, `check`, `test`, `queue`), проверки
+  в `preflight`, `health-check.sh` и `verify.yml`, строка в `infra status` и пункты в меню `sudo infra`
+  (`docs/mail.md`).
 - Уведомления `health-check` о перегрузке CPU опрашивают системный и все rootless Docker-сокеты
   с таймаутами, учитывают хост-процессы (`ps` по `comm`), добавляют память, время работы и безопасную
   команду нагружающих контейнеров (без секретов, флагов и IP), а также контекст свободной RAM и диска `/`.

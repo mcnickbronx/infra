@@ -1,0 +1,15 @@
+{
+    "lab": {
+        "domains": [
+            "lab.fixture.test"
+        ],
+        "from": "bot@lab.fixture.test"
+    },
+    "shop": {
+        "domains": [
+            "notify.fixture.test",
+            "shop.fixture.test"
+        ],
+        "from": "noreply@shop.fixture.test"
+    }
+}

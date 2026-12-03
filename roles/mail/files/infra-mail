@@ -1,0 +1,403 @@
+#!/usr/bin/env python3
+"""Управляется Ansible (роль mail).
+
+Управление и диагностика локального send-only релея (Postfix + OpenDKIM):
+  infra-mail status                     — краткое состояние служб и очереди
+  infra-mail dns [домен]                — готовые DNS-записи (A/PTR, SPF, DKIM, DMARC)
+  infra-mail check                      — живая проверка служб, портов, PTR, DNS и DNSBL
+  infra-mail test <проект> <кому@email> — отправка тестового письма через локальный 587
+  infra-mail queue [flush]              — очередь Postfix (flush — повторить доставку)
+"""
+from email.message import EmailMessage
+import json
+import os
+import pathlib
+import re
+import smtplib
+import socket
+import subprocess
+import sys
+
+MAIL_DIR = pathlib.Path(os.environ.get("INFRA_MAIL_DIR", "/etc/infra-mail"))
+DKIM_KEYS_DIR = pathlib.Path(os.environ.get("INFRA_DKIM_KEYS_DIR", "/etc/opendkim/keys"))
+SECRETS_PATH = pathlib.Path(os.environ.get("INFRA_SECRETS", "/etc/infra/secrets.yml"))
+DEFERRED_DIR = pathlib.Path(os.environ.get("INFRA_POSTFIX_DEFERRED", "/var/spool/postfix/deferred"))
+SMTP_HOST = os.environ.get("INFRA_MAIL_TEST_HOST", "127.0.0.1")
+SMTP_PORT = int(os.environ.get("INFRA_MAIL_TEST_PORT", "587"))
+DNSBL_LIST = ("zen.spamhaus.org", "b.barracudacentral.org", "bl.spamcop.net")
+
+
+def die(msg: str) -> None:
+    sys.stderr.write(f"infra-mail: {msg}\n")
+    raise SystemExit(1)
+
+
+def load_config() -> tuple[dict, dict]:
+    cfg_path = MAIL_DIR / "config.json"
+    proj_path = MAIL_DIR / "projects.json"
+    if not cfg_path.exists():
+        die("почта на сервере выключена (нет /etc/infra-mail/config.json; включение — mail.enabled: true в server.yml)")
+    return (
+        json.loads(cfg_path.read_text(encoding="utf-8")),
+        json.loads(proj_path.read_text(encoding="utf-8")) if proj_path.exists() else {},
+    )
+
+
+def run(cmd: list[str], timeout: int = 10) -> tuple[int, str]:
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        return res.returncode, (res.stdout + res.stderr).strip()
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        return 127, str(exc)
+
+
+def dig_short(qtype: str, target: str) -> list[str]:
+    cmd = ["dig", "+short", "+time=4", "+tries=1"]
+    if qtype == "PTR":
+        cmd += ["-x", target]
+    else:
+        cmd += [qtype, target]
+    rc, out = run(cmd, timeout=8)
+    if rc != 0 or not out:
+        return []
+    return [line.strip() for line in out.splitlines() if line.strip()]
+
+
+def server_ipv4() -> str:
+    env_ip = os.environ.get("INFRA_SERVER_IP", "").strip()
+    if env_ip:
+        return env_ip
+    rc, out = run(["ip", "-4", "route", "get", "1.1.1.1"], timeout=5)
+    if rc == 0:
+        m = re.search(r"\bsrc\s+(\d+\.\d+\.\d+\.\d+)\b", out)
+        if m:
+            return m.group(1)
+    rc, out = run(["hostname", "-I"], timeout=5)
+    if rc == 0:
+        for tok in out.split():
+            if re.match(r"^\d+\.\d+\.\d+\.\d+$", tok) and not tok.startswith(("127.", "10.", "172.", "192.168.")):
+                return tok
+    return ""
+
+
+def parse_dkim_txt(path: pathlib.Path) -> str:
+    """Извлекает склеенное значение TXT-записи из файла opendkim-genkey (<selector>.txt)."""
+    text = path.read_text(encoding="utf-8")
+    chunks = re.findall(r'"([^"]*)"', text)
+    return "".join(chunks)
+
+
+def split_txt_255(value: str) -> list[str]:
+    return [value[i : i + 255] for i in range(0, len(value), 255)]
+
+
+def extract_dkim_p(txt: str) -> str:
+    m = re.search(r"\bp=([A-Za-z0-9+/=]+)", txt)
+    return m.group(1) if m else ""
+
+
+def deferred_count() -> int:
+    if not DEFERRED_DIR.exists():
+        return 0
+    return sum(1 for p in DEFERRED_DIR.rglob("*") if p.is_file())
+
+
+def all_domains(projects: dict) -> list[str]:
+    doms: set[str] = set()
+    for info in projects.values():
+        doms.update(info.get("domains", []))
+    return sorted(doms)
+
+
+def cmd_status() -> int:
+    cfg, projects = load_config()
+    hostname = cfg["hostname"]
+    selector = cfg["dkim_selector"]
+    pf_ok = run(["systemctl", "is-active", "-q", "postfix"])[0] == 0
+    dk_ok = run(["systemctl", "is-active", "-q", "opendkim"])[0] == 0
+    q = deferred_count()
+    print(f"Почта (send-only): {hostname} · селектор DKIM: {selector} · лимит: {cfg['rate_limit_per_min']}/мин")
+    print(f"Службы: postfix {'работает' if pf_ok else 'НЕ работает'}, opendkim {'работает' if dk_ok else 'НЕ работает'} · отложенная очередь: {q}")
+    if projects:
+        print("Проекты:")
+        for p, info in sorted(projects.items()):
+            print(f"  {p} — from {info['from']} (домены: {', '.join(info['domains'])})")
+    else:
+        print("Проекты: ни у одного проекта нет блока mail: в server.yml")
+    return 0 if (pf_ok and dk_ok) else 1
+
+
+def cmd_dns(only_domain: str | None) -> int:
+    cfg, projects = load_config()
+    hostname = cfg["hostname"]
+    selector = cfg["dkim_selector"]
+    ip = server_ipv4() or "<IP_СЕРВЕРА>"
+    doms = all_domains(projects)
+    if only_domain:
+        only_domain = only_domain.lower()
+        if only_domain not in doms:
+            die(f"домен {only_domain} не указан в mail.domains проектов (есть: {', '.join(doms) or 'нет'})")
+        doms = [only_domain]
+
+    print(f"== Узел отправки: {hostname} ({ip})")
+    print(f"  PTR ({ip})        → {hostname}   (настраивается в панели хостера VDS)")
+    print(f"  A   {hostname:<22} → {ip}")
+    print()
+
+    if not doms:
+        print("Нет доменов в блоках mail: проектов — добавьте mail: проекту в /etc/infra/server.yml.")
+        return 0
+
+    for d in doms:
+        print(f"== Домен: {d}")
+        print(f"  SPF   TXT @                  v=spf1 ip4:{ip} ~all")
+        print(f"        (если уже есть почта домена — добавьте ip4:{ip} и замените redirect= на include:, например:")
+        print(f"         v=spf1 ip4:{ip} include:_spf.mail.ru ~all)")
+        print(f"  DMARC TXT _dmarc             v=DMARC1; p=quarantine; pct=100; adkim=r; aspf=r")
+        txt_file = DKIM_KEYS_DIR / d / f"{selector}.txt"
+        if txt_file.exists():
+            val = parse_dkim_txt(txt_file)
+            print(f"  DKIM  TXT {selector}._domainkey")
+            print(f"        одной строкой:")
+            print(f"        {val}")
+            if len(val) > 255:
+                parts = " ".join(f'"{chunk}"' for chunk in split_txt_255(val))
+                print(f"        частями по 255 знаков (если панель DNS требует разбиение):")
+                print(f"        {parts}")
+        else:
+            print(f"  DKIM  ключ не найден: {txt_file} — выполните sudo infra apply --tags mail")
+        print()
+    return 0
+
+
+def cmd_check() -> int:
+    cfg, projects = load_config()
+    hostname = cfg["hostname"]
+    selector = cfg["dkim_selector"]
+    ip = server_ipv4()
+    fails = 0
+    warns = 0
+
+    def ok(msg: str) -> None:
+        print(f"  [OK]   {msg}")
+
+    def warn(msg: str) -> None:
+        nonlocal warns
+        warns += 1
+        print(f"  [WARN] {msg}")
+
+    def fail(msg: str) -> None:
+        nonlocal fails
+        fails += 1
+        print(f"  [FAIL] {msg}")
+
+    print(f"== Проверка почты ({hostname}, IP {ip or 'не определён'})")
+
+    # 1. Службы
+    for svc in ("postfix", "opendkim"):
+        if run(["systemctl", "is-active", "-q", svc])[0] == 0:
+            ok(f"служба {svc} работает")
+        else:
+            fail(f"служба {svc} не работает: sudo systemctl status {svc}")
+
+    # 2. Порты (25 не слушает, 587 не открыт наружу)
+    rc, ss_out = run(["ss", "-lntH", "( sport = :25 )"])
+    if rc == 0 and ss_out:
+        fail(f"порт 25 открыт на приём (send-only должен его закрывать): {ss_out.splitlines()[0]}")
+    else:
+        ok("порт 25 на приём не слушается")
+
+    rc, ufw_out = run(["ufw", "show", "added"])
+    if rc == 0:
+        bad_ufw = [
+            line for line in ufw_out.splitlines()
+            if re.search(r"\b(25|587)\b", line) and "from 172.20.0.0/16" not in line and "from 127." not in line
+        ]
+        if bad_ufw:
+            fail(f"в UFW открыт порт 25/587 снаружи: {'; '.join(bad_ufw)}")
+        else:
+            ok("UFW закрывает порты 25 и 587 от интернета")
+
+    # 3. Исходящий порт 25
+    try:
+        with socket.create_connection(("mxs.mail.ru", 25), timeout=5) as s:
+            banner = s.recv(128).decode("utf-8", errors="replace").strip()
+        ok(f"исходящий порт 25 открыт (mxs.mail.ru: {banner[:60]})")
+    except OSError as exc:
+        fail(f"исходящий порт 25 недоступен (mxs.mail.ru:25 — {exc}); проверьте ограничения хостера")
+
+    # 4. PTR и A (FCrDNS)
+    if ip:
+        ptrs = [p.rstrip(".").lower() for p in dig_short("PTR", ip)]
+        a_recs = dig_short("A", hostname)
+        if hostname in ptrs:
+            ok(f"PTR {ip} → {hostname}")
+        else:
+            fail(f"PTR {ip} = {', '.join(ptrs) or 'нет'}, а в mail.hostname указано {hostname}")
+        if ip in a_recs:
+            ok(f"A {hostname} → {ip} (FCrDNS совпадает)")
+        else:
+            fail(f"A {hostname} = {', '.join(a_recs) or 'нет'}, не содержит {ip}")
+    else:
+        warn("не удалось определить внешний IPv4 сервера для проверки PTR и DNSBL")
+
+    # 5. SPF, DKIM, DMARC по доменам
+    for d in all_domains(projects):
+        print(f"\n== Домен {d}")
+        txts = [t.strip('"').replace('" "', "") for t in dig_short("TXT", d)]
+        spfs = [t for t in txts if t.lower().startswith("v=spf1")]
+        if not spfs:
+            fail(f"SPF-запись у {d} не найдена")
+        elif len(spfs) > 1:
+            fail(f"у {d} несколько SPF-записей ({len(spfs)}) — по RFC 7208 должна быть одна")
+        else:
+            spf = spfs[0]
+            if "redirect=" in spf and "ip4:" in spf:
+                fail(f"в SPF {d} одновременно ip4: и redirect= — замените redirect= на include:")
+            elif ip and f"ip4:{ip}" in spf:
+                ok(f"SPF содержит ip4:{ip}")
+            else:
+                warn(f"SPF ({spf}) не содержит явно ip4:{ip or '<IP>'} — проверьте разрешённые IP")
+
+        txt_file = DKIM_KEYS_DIR / d / f"{selector}.txt"
+        dns_dkim = "".join(t.strip('"').replace('" "', "") for t in dig_short("TXT", f"{selector}._domainkey.{d}"))
+        if not txt_file.exists():
+            fail(f"нет локального ключа DKIM: {txt_file}")
+        elif not dns_dkim:
+            fail(f"TXT {selector}._domainkey.{d} не найден в DNS (значение покажет sudo infra-mail dns {d})")
+        else:
+            local_p = extract_dkim_p(parse_dkim_txt(txt_file))
+            dns_p = extract_dkim_p(dns_dkim)
+            if local_p and local_p == dns_p:
+                ok(f"DKIM {selector}._domainkey.{d} в DNS совпадает с локальным ключом")
+            else:
+                fail(f"DKIM {selector}._domainkey.{d} в DNS не совпадает с {txt_file}")
+
+        dmarcs = [t.strip('"').replace('" "', "") for t in dig_short("TXT", f"_dmarc.{d}") if "v=DMARC1" in t]
+        if dmarcs:
+            ok(f"DMARC: {dmarcs[0]}")
+        else:
+            warn(f"DMARC (_dmarc.{d}) не найден — добавьте TXT v=DMARC1; p=quarantine; pct=100; adkim=r; aspf=r")
+
+    # 6. DNSBL
+    if ip:
+        print("\n== Репутация IP (DNSBL)")
+        rev = ".".join(reversed(ip.split(".")))
+        for rbl in DNSBL_LIST:
+            ans = dig_short("A", f"{rev}.{rbl}")
+            if not ans:
+                ok(f"{rbl}: чисто")
+            elif any(a.startswith("127.255.255.") for a in ans):
+                warn(f"{rbl}: публичный DNS-резолвер отклонён ({', '.join(ans)}) — проверьте вручную на сайте {rbl}")
+            else:
+                fail(f"{rbl}: IP {ip} в списке ({', '.join(ans)}) — подайте заявку на снятие")
+
+    # 7. Очередь
+    q = deferred_count()
+    print(f"\n== Очередь Postfix: отложенных писем {q}")
+    if q > 20:
+        fail(f"в отложенной очереди {q} писем (порог 20) — смотрите sudo infra-mail queue")
+    elif q > 0:
+        warn(f"в отложенной очереди {q} писем — смотрите sudo infra-mail queue")
+    else:
+        ok("отложенная очередь пуста")
+
+    print(f"\nИтог: ошибок {fails}, предупреждений {warns}")
+    return 1 if fails else 0
+
+
+def read_mail_password(project: str) -> str:
+    for line in SECRETS_PATH.read_text(encoding="utf-8").splitlines():
+        m = re.match(rf'^mail_password_{re.escape(project)}:\s*"?([^"\n#]*)"?\s*(?:#.*)?$', line)
+        if m:
+            return m.group(1).strip()
+    return ""
+
+
+def cmd_test(project: str, recipient: str) -> int:
+    cfg, projects = load_config()
+    if project not in projects:
+        die(f"у проекта '{project}' не настроена почта (доступны: {', '.join(sorted(projects)) or 'нет'})")
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", recipient):
+        die(f"некорректный адрес получателя: {recipient}")
+    pw = read_mail_password(project)
+    if not pw:
+        die(f"нет mail_password_{project} в {SECRETS_PATH} — выполните sudo infra apply")
+    sender = projects[project]["from"]
+    hostname = cfg["hostname"]
+
+    msg = EmailMessage()
+    msg["From"] = sender
+    msg["To"] = recipient
+    msg["Subject"] = f"Проверка почты {hostname} ({project})"
+    msg.set_content(
+        f"Тестовое письмо с сервера {hostname} (проект {project}).\n"
+        "Проверьте в заголовках письма SPF: PASS, DKIM: PASS и DMARC: PASS.\n"
+    )
+
+    try:
+        with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=15) as smtp:
+            smtp.ehlo()
+            smtp.login(project, pw)
+            smtp.send_message(msg)
+    except Exception as exc:  # noqa: BLE001
+        die(f"ошибка отправки через {SMTP_HOST}:{SMTP_PORT}: {exc}")
+
+    run(["/usr/local/sbin/infra-log", f"почта {project}: тестовое письмо принято Postfix"], timeout=5)
+    print(f"Письмо принято локальным Postfix (от {sender} → {recipient}).")
+    print("Статус доставки: sudo journalctl -u postfix -n 20 --no-pager")
+    return 0
+
+
+def cmd_queue(action: str | None) -> int:
+    load_config()
+    if action == "flush":
+        rc, out = run(["postqueue", "-f"], timeout=15)
+        if out:
+            print(out)
+        if rc != 0:
+            die("postqueue -f завершился с ошибкой")
+        print("Запущена повторная попытка доставки очереди.")
+        return 0
+    if action is not None:
+        die(f"неизвестное действие queue: {action} (допустимо: flush)")
+    rc, out = run(["postqueue", "-p"], timeout=15)
+    print(out)
+    return rc
+
+
+def usage(code: int) -> int:
+    print(
+        "Использование:\n"
+        "  sudo infra-mail status                     — состояние служб и очереди\n"
+        "  sudo infra-mail dns [домен]                — DNS-записи (PTR, A, SPF, DKIM, DMARC)\n"
+        "  sudo infra-mail check                      — полная диагностика (порты, PTR, DNS, DNSBL)\n"
+        "  sudo infra-mail test <проект> <кому@email> — отправить тестовое письмо от проекта\n"
+        "  sudo infra-mail queue [flush]              — показать очередь (flush — повторить доставку)"
+    )
+    return code
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if not args or args[0] in ("-h", "--help", "help"):
+        return usage(0 if args else 1)
+    cmd = args[0]
+    if cmd == "status":
+        return cmd_status()
+    if cmd == "dns":
+        return cmd_dns(args[1] if len(args) > 1 else None)
+    if cmd == "check":
+        return cmd_check()
+    if cmd == "test":
+        if len(args) != 3:
+            die("использование: sudo infra-mail test <проект> <кому@email>")
+        return cmd_test(args[1], args[2])
+    if cmd == "queue":
+        return cmd_queue(args[1] if len(args) > 1 else None)
+    sys.stderr.write(f"infra-mail: неизвестная команда «{cmd}»\n")
+    return usage(1)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

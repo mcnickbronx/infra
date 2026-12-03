@@ -1,0 +1,5 @@
+# Управляется Ansible (роль mail). Postfix слушает {{ rootless_db_ip }} (infra0),
+# поэтому должен стартовать после поднятия виртуального интерфейса.
+[Unit]
+After=infra-rootless-net.service
+Wants=infra-rootless-net.service

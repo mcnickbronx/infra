@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Управляется Ansible (роль mail).
+
+Синхронизирует /etc/postfix/sasl/sasldb2 со списком почтовых проектов (/etc/infra-mail/projects.json)
+и их паролями mail_password_<проект> из /etc/infra/secrets.yml. Пароли передаются в saslpasswd2 через stdin.
+
+Использование:
+  infra-mail-sync-sasl          — привести sasldb2 к описанию (печатает OK или CHANGED)
+  infra-mail-sync-sasl --check  — только проверить расхождение (код 0 — OK, код 1 — CHANGED)
+"""
+import grp
+import hashlib
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+MAIL_DIR = pathlib.Path(os.environ.get("INFRA_MAIL_DIR", "/etc/infra-mail"))
+STATE_DIR = pathlib.Path(os.environ.get("INFRA_MAIL_STATE", "/var/lib/infra-mail"))
+SECRETS_PATH = pathlib.Path(os.environ.get("INFRA_SECRETS", "/etc/infra/secrets.yml"))
+SASL_DB = pathlib.Path(os.environ.get("INFRA_SASL_DB", "/etc/postfix/sasl/sasldb2"))
+SASL_GROUP = os.environ.get("INFRA_SASL_GROUP", "postfix")
+SASLPASSWD = os.environ.get("INFRA_SASLPASSWD", "saslpasswd2")
+
+
+def read_secrets(path: pathlib.Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        m = re.match(r'^([a-z0-9_]+):\s*"?([^"\n#]*)"?\s*(?:#.*)?$', line)
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+    return out
+
+
+def expected_state() -> tuple[str, list[tuple[str, str]], str]:
+    cfg = json.loads((MAIL_DIR / "config.json").read_text(encoding="utf-8"))
+    projects = json.loads((MAIL_DIR / "projects.json").read_text(encoding="utf-8"))
+    secrets = read_secrets(SECRETS_PATH)
+    hostname = cfg["hostname"]
+    entries: list[tuple[str, str]] = []
+    for name in sorted(projects):
+        pw = secrets.get(f"mail_password_{name}", "")
+        if not pw:
+            sys.exit(f"infra-mail-sync-sasl: нет mail_password_{name} в {SECRETS_PATH}")
+        entries.append((name, pw))
+    h = hashlib.sha256()
+    h.update(f"host:{hostname}\n".encode("utf-8"))
+    for name, pw in entries:
+        h.update(f"{name}:{pw}\n".encode("utf-8"))
+    return hostname, entries, h.hexdigest()
+
+
+def db_perms_ok(path: pathlib.Path, want_gid: int | None) -> bool:
+    if not path.exists():
+        return False
+    st = path.stat()
+    if (st.st_mode & 0o777) != 0o640:
+        return False
+    if want_gid is not None and st.st_gid != want_gid:
+        return False
+    return True
+
+
+def main() -> int:
+    check_only = "--check" in sys.argv[1:]
+    hostname, entries, digest = expected_state()
+    stamp = STATE_DIR / "sasl.sha256"
+    current = stamp.read_text(encoding="utf-8").strip() if stamp.exists() else ""
+
+    want_gid: int | None = None
+    if SASL_GROUP:
+        try:
+            want_gid = grp.getgrnam(SASL_GROUP).gr_gid
+        except KeyError:
+            want_gid = None
+
+    if not entries:
+        needs_change = SASL_DB.exists() or current != digest
+        if check_only:
+            print("CHANGED" if needs_change else "OK")
+            return 1 if needs_change else 0
+        if needs_change:
+            if SASL_DB.exists():
+                SASL_DB.unlink()
+            STATE_DIR.mkdir(parents=True, exist_ok=True)
+            os.chmod(STATE_DIR, 0o700)
+            stamp.write_text(digest + "\n", encoding="utf-8")
+            os.chmod(stamp, 0o600)
+            print("CHANGED")
+        else:
+            print("OK")
+        return 0
+
+    needs_change = (current != digest) or not db_perms_ok(SASL_DB, want_gid)
+    if check_only:
+        print("CHANGED" if needs_change else "OK")
+        return 1 if needs_change else 0
+    if not needs_change:
+        print("OK")
+        return 0
+
+    SASL_DB.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".sasldb2.", dir=SASL_DB.parent)
+    os.close(fd)
+    tmp = pathlib.Path(tmp_name)
+    tmp.unlink()  # saslpasswd2 создаёт базу сам; пустой файл может отвергнуть как битый BerkeleyDB/LMDB
+    try:
+        for name, pw in entries:
+            res = subprocess.run(
+                [SASLPASSWD, "-p", "-c", "-f", str(tmp), "-u", hostname, name],
+                input=pw + "\n",
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            if res.returncode != 0:
+                sys.stderr.write(f"infra-mail-sync-sasl: ошибка saslpasswd2 для {name}: {res.stderr.strip()}\n")
+                return 2
+        if want_gid is not None and os.geteuid() == 0:
+            os.chown(tmp, 0, want_gid)
+        os.chmod(tmp, 0o640)
+        os.replace(tmp, SASL_DB)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(STATE_DIR, 0o700)
+    stamp.write_text(digest + "\n", encoding="utf-8")
+    os.chmod(stamp, 0o600)
+    print("CHANGED")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
