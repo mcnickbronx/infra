@@ -1,0 +1,33 @@
+# Управляется Ansible (роль tunnel, docs/tunnel.md).
+[Unit]
+Description=Исходящий SSH-туннель к внешнему шлюзу (infra-tunnel)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=infra-tunnel
+Group=infra-tunnel
+ExecStart=/usr/bin/ssh -NT \
+  -o BatchMode=yes \
+  -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=10 \
+  -o ServerAliveCountMax=3 \
+  -o ConnectTimeout=10 \
+  -o IdentitiesOnly=yes \
+  -o StrictHostKeyChecking=yes \
+  -o UserKnownHostsFile=/etc/infra-tunnel/known_hosts \
+  -i /etc/infra-tunnel/key \
+  -p 22 \
+  -L 0.0.0.0:13128:127.0.0.1:3128 \
+  -L 127.0.0.1:18080:127.0.0.1:8080 \
+  tunnel@203.0.113.50
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -57,6 +57,8 @@
       tags: [rootless, project]
     - role: mail          # опциональный send-only релей (Postfix + OpenDKIM, по умолчанию выключен)
       tags: [mail]
+    - role: tunnel        # опциональный исходящий SSH-туннель к внешнему шлюзу (по умолчанию выключен)
+      tags: [tunnel]
     - role: backup        # ночные бэкапы restic
       tags: [backup]
     - role: monitoring    # health-check каждые 10 минут: диск, память, упавшие службы и контейнеры...

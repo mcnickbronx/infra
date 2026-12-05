@@ -1,0 +1,126 @@
+# Настройка постоянного исходящего SSH-туннеля (infra-tunnel.service).
+# Приватный ключ администратор кладёт в /etc/infra/tunnel_key (0600, root);
+# роль копирует его с правами 0600 системному пользователю infra-tunnel.
+
+- name: Есть ли приватный ключ туннеля (/etc/infra/tunnel_key)
+  ansible.builtin.stat:
+    path: "{{ infra_dir }}/tunnel_key"
+  register: tunnel_source_key
+  check_mode: false
+
+- name: При включённом туннеле на сервере есть /etc/infra/tunnel_key
+  ansible.builtin.assert:
+    that: tunnel_source_key.stat.exists and tunnel_source_key.stat.isreg
+    fail_msg: >-
+      Включён tunnel.enabled в {{ infra_dir }}/server.yml, но нет файла приватного ключа
+      {{ infra_dir }}/tunnel_key. Положите ключ с правами 0600 и повторите sudo infra apply (docs/tunnel.md)
+    quiet: true
+
+- name: Исходный ключ туннеля закрыт от всех, кроме root
+  ansible.builtin.file:
+    path: "{{ infra_dir }}/tunnel_key"
+    owner: root
+    group: root
+    mode: "0600"
+  when: tunnel_source_key.stat.exists
+
+- name: Системный пользователь для службы туннеля (infra-tunnel)
+  ansible.builtin.user:
+    name: infra-tunnel
+    system: true
+    shell: /usr/sbin/nologin
+    create_home: false
+
+- name: Папки настроек и состояния туннеля
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/infra-tunnel, owner: root, group: infra-tunnel, mode: "0750" }
+    - { path: /var/lib/infra-tunnel, owner: infra-tunnel, group: infra-tunnel, mode: "0700" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Рабочая копия приватного ключа для infra-tunnel
+  ansible.builtin.copy:
+    src: "{{ infra_dir }}/tunnel_key"
+    dest: /etc/infra-tunnel/key
+    remote_src: true
+    owner: infra-tunnel
+    group: infra-tunnel
+    mode: "0600"
+  no_log: true
+  notify: Restart infra-tunnel
+
+- name: Закреплённый ключ хоста шлюза (/etc/infra-tunnel/known_hosts)
+  ansible.builtin.template:
+    src: known_hosts.j2
+    dest: /etc/infra-tunnel/known_hosts
+    owner: root
+    group: infra-tunnel
+    mode: "0640"
+  when: tunnel_host_key != ''
+  notify: Restart infra-tunnel
+
+- name: Файл known_hosts в /etc убран (используется accept-new в /var/lib/infra-tunnel)
+  ansible.builtin.file:
+    path: /etc/infra-tunnel/known_hosts
+    state: absent
+  when: tunnel_host_key == ''
+  notify: Restart infra-tunnel
+
+- name: Описание туннеля сервера (/etc/infra-tunnel/config.json)
+  ansible.builtin.template:
+    src: config.json.j2
+    dest: /etc/infra-tunnel/config.json
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Скрипты управления туннелем (infra-tunnel, infra-tunnel-sync-ufw)
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - { src: infra-tunnel, dest: /usr/local/bin/infra-tunnel }
+    - { src: infra-tunnel-sync-ufw, dest: /usr/local/sbin/infra-tunnel-sync-ufw }
+  loop_control:
+    label: "{{ item.dest }}"
+
+- name: Служба systemd infra-tunnel.service
+  ansible.builtin.template:
+    src: infra-tunnel.service.j2
+    dest: /etc/systemd/system/infra-tunnel.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart infra-tunnel
+
+- name: Скрипт синхронизации UFW для туннеля уже установлен
+  ansible.builtin.stat:
+    path: /usr/local/sbin/infra-tunnel-sync-ufw
+  register: tunnel_ufw_sync_bin
+  check_mode: false
+
+- name: Файрвол — порты туннеля с docker открыты только сетям проектов (172.20.0.0/16)
+  ansible.builtin.command:
+    argv: "{{ ['/usr/local/sbin/infra-tunnel-sync-ufw'] + (['--check'] if ansible_check_mode else []) + ['/etc/infra-tunnel/config.json'] }}"
+  register: tunnel_ufw_sync
+  changed_when: "'CHANGED' in tunnel_ufw_sync.stdout"
+  failed_when: tunnel_ufw_sync.rc not in [0, 1] or (tunnel_ufw_sync.rc == 1 and not ansible_check_mode)
+  check_mode: false
+  when: not ansible_check_mode or tunnel_ufw_sync_bin.stat.exists
+
+- name: Служба infra-tunnel запущена и включена в автозапуск
+  ansible.builtin.systemd:
+    name: infra-tunnel
+    state: started
+    enabled: true
+    daemon_reload: true
+  when: not ansible_check_mode

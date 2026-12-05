@@ -1,0 +1,7 @@
+expect_error: "local_port 1024..65535"
+tunnel:
+  enabled: true
+  host: 203.0.113.50
+  user: tunnel
+  forwards:
+    - { name: web, local_port: 80, remote_port: 80 }

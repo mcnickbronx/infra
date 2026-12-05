@@ -43,6 +43,9 @@
       - mail/config.json
       - mail/projects.json
       - mail/postfix-rootless.conf
+      - tunnel/infra-tunnel.service
+      - tunnel/config.json
+      - tunnel/known_hosts
     # Вычисляемые значения (derived.yml): от них зависят все правила доступа
     derived:
       host_people: "{{ host_people }}"
@@ -66,6 +69,16 @@
       mail_project_info: "{{ mail_project_info }}"
       mail_has_rootful_projects: "{{ mail_has_rootful_projects }}"
       mail_has_rootless_projects: "{{ mail_has_rootless_projects }}"
+      tunnel_enabled: "{{ tunnel_enabled }}"
+      tunnel_host: "{{ tunnel_host }}"
+      tunnel_port: "{{ tunnel_port }}"
+      tunnel_user: "{{ tunnel_user }}"
+      tunnel_forwards: "{{ tunnel_forwards }}"
+      tunnel_has_rootful_projects: "{{ tunnel_has_rootful_projects }}"
+      tunnel_has_rootless_projects: "{{ tunnel_has_rootless_projects }}"
+      tunnel_docker_ports: "{{ tunnel_docker_ports }}"
+      tunnel_ufw_ports: "{{ tunnel_ufw_ports }}"
+      tunnel_needs_infra0: "{{ tunnel_needs_infra0 }}"
       # Умолчания, которые читают только задачи ролей (в шаблонах их нет): без этих строк пропажу
       # или другое число в group_vars офлайн не видно, а apply на сервере падает или меняет владельцев файлов
       docker_major_version: "{{ docker_major_version }}"

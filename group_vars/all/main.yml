@@ -63,6 +63,10 @@ postgres_memory_share: 0.4      # доля RAM сервера под кеши Po
 # По умолчанию выключена: ничего не ставится. Включение — mail.enabled: true и mail.hostname в server.yml.
 mail: {}
 
+# --- Исходящий SSH-туннель к внешнему шлюзу (docs/tunnel.md) ---
+# По умолчанию выключен: ничего не ставится. Включение — tunnel.enabled: true, host, user и forwards в server.yml.
+tunnel: {}
+
 # --- Ссылка доступа ---
 # Вход по SSH с меняющегося IP (мобильный интернет, поездка): одна секретная ссылка на сервер
 # (sudo infra-access link). Открыть её и нажать кнопку — SSH открыт текущему IP на access_link_hours

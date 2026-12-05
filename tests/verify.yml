@@ -26,6 +26,7 @@
     autodeploy_timers: "{{ autodeploy_projects | map('regex_replace', '^', 'project-deploy@') | map('regex_replace', '$', '.timer') | list }}"
     access_units: "{{ ['infra-access-web.service', 'infra-access.path', 'infra-access-expire.timer'] if access_link else [] }}"
     mail_units: "{{ ['postfix.service', 'opendkim.service'] if mail_enabled else [] }}"
+    tunnel_units: "{{ ['infra-tunnel.service'] if tunnel_enabled else [] }}"
     # Путь, права и владелец — как их ставит роль project
     project_perms: >-
       {%- set r = [['/srv/projects', '711 root:root']] -%}
@@ -44,7 +45,7 @@
     # ---------- Службы ----------
     - name: Состояние служб и таймеров
       ansible.builtin.command:
-        argv: "{{ ['systemctl', 'is-active'] + services + autodeploy_timers + access_units + mail_units }}"
+        argv: "{{ ['systemctl', 'is-active'] + services + autodeploy_timers + access_units + mail_units + tunnel_units }}"
       register: units
       changed_when: false
       failed_when: false
@@ -53,7 +54,7 @@
       ansible.builtin.assert:
         that: units.stdout_lines | select('ne', 'active') | list | length == 0
         fail_msg: >-
-          Не работают: {{ (services + autodeploy_timers + access_units + mail_units) | zip(units.stdout_lines)
+          Не работают: {{ (services + autodeploy_timers + access_units + mail_units + tunnel_units) | zip(units.stdout_lines)
                           | rejectattr(1, 'eq', 'active') | map('join', ' — ') | list }}
         quiet: true
 
@@ -435,6 +436,26 @@
             fail_msg: "sasldb2: права {{ mail_sasl_perms.stdout }}, ждали 640 root:postfix"
             quiet: true
           when: mail_projects | length > 0
+
+    # ---------- Исходящий SSH-туннель (если включён tunnel.enabled) ----------
+    - name: Исходящий SSH-туннель — ключ, порты и UFW
+      when: tunnel_enabled
+      block:
+        - name: Проверка туннеля через infra-tunnel check
+          ansible.builtin.command: /usr/local/bin/infra-tunnel check
+          register: tunnel_check
+          changed_when: false
+
+        - name: Права рабочего ключа туннеля (0600, infra-tunnel)
+          ansible.builtin.command: stat -c '%a %U:%G' /etc/infra-tunnel/key
+          register: tunnel_key_perms
+          changed_when: false
+
+        - name: Рабочий ключ туннеля закрыт от чужих
+          ansible.builtin.assert:
+            that: tunnel_key_perms.stdout == '600 infra-tunnel:infra-tunnel'
+            fail_msg: "tunnel key: права {{ tunnel_key_perms.stdout }}, ждали 600 infra-tunnel:infra-tunnel"
+            quiet: true
 
     # ---------- Журнал событий ----------
     - name: Журнал событий /var/log/infra.log

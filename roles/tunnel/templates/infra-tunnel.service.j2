@@ -1,0 +1,49 @@
+# Управляется Ansible (роль tunnel, docs/tunnel.md).
+[Unit]
+Description=Исходящий SSH-туннель к внешнему шлюзу (infra-tunnel)
+After=network-online.target{{ ' infra-rootless-net.service' if tunnel_needs_infra0 else '' }}
+Wants=network-online.target{{ ' infra-rootless-net.service' if tunnel_needs_infra0 else '' }}
+
+[Service]
+Type=simple
+User=infra-tunnel
+Group=infra-tunnel
+ExecStart=/usr/bin/ssh -NT \
+  -o BatchMode=yes \
+  -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=10 \
+  -o ServerAliveCountMax=3 \
+  -o ConnectTimeout=10 \
+  -o IdentitiesOnly=yes \
+{% if tunnel_host_key %}
+  -o StrictHostKeyChecking=yes \
+  -o UserKnownHostsFile=/etc/infra-tunnel/known_hosts \
+{% else %}
+  -o StrictHostKeyChecking=accept-new \
+  -o UserKnownHostsFile=/var/lib/infra-tunnel/known_hosts \
+{% endif %}
+  -i /etc/infra-tunnel/key \
+  -p {{ tunnel_port }} \
+{% for f in tunnel_forwards %}
+{% if f.docker and tunnel_has_rootful_projects %}
+  -L 0.0.0.0:{{ f.local_port }}:{{ f.remote_host }}:{{ f.remote_port }} \
+{% elif f.docker and tunnel_has_rootless_projects %}
+  -L 127.0.0.1:{{ f.local_port }}:{{ f.remote_host }}:{{ f.remote_port }} \
+  -L {{ rootless_db_ip }}:{{ f.local_port }}:{{ f.remote_host }}:{{ f.remote_port }} \
+{% else %}
+  -L 127.0.0.1:{{ f.local_port }}:{{ f.remote_host }}:{{ f.remote_port }} \
+{% endif %}
+{% endfor %}
+  {{ tunnel_user }}@{{ tunnel_host }}
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+{% if not tunnel_host_key %}
+ReadWritePaths=/var/lib/infra-tunnel
+{% endif %}
+
+[Install]
+WantedBy=multi-user.target

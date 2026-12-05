@@ -1,0 +1,28 @@
+{
+    "forwards": [
+        {
+            "docker": true,
+            "local_port": 13128,
+            "name": "proxy",
+            "remote_host": "127.0.0.1",
+            "remote_port": 3128
+        },
+        {
+            "docker": false,
+            "local_port": 18080,
+            "name": "aux",
+            "remote_host": "127.0.0.1",
+            "remote_port": 8080
+        }
+    ],
+    "has_rootful_projects": true,
+    "has_rootless_projects": true,
+    "host": "203.0.113.50",
+    "host_key_pinned": true,
+    "port": 22,
+    "rootless_ip": "10.199.0.1",
+    "ufw_ports": [
+        13128
+    ],
+    "user": "tunnel"
+}

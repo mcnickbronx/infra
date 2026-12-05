@@ -44,6 +44,8 @@ SERVER_IP=192.0.2.1
 WATCH_SITES=(https://shop.other.test/ https://back.shop.other.test/api/health)
 MAIL_ENABLED=true
 MAIL_DEFERRED_DIR=${HEALTH_MAIL_DEFERRED_DIR:-/var/spool/postfix/deferred}
+TUNNEL_ENABLED=true
+TUNNEL_PORTS=(13128 18080)
 
 PROBLEMS=""
 BACKUP_EVENT=""    # один итог для проверки и утренней сводки
@@ -285,6 +287,37 @@ check_mail() {
     END { print out }')
   if [ -n "$bad_ufw" ]; then
     problem "Почтовые порты 25/587 открыты в ufw снаружи: $bad_ufw" "Убрать: sudo ufw delete allow <правило>"
+  fi
+}
+
+# Исходящий SSH-туннель (опционально, роль tunnel): активность службы infra-tunnel,
+# наличие слушателей на локальных портах и отсутствие открытых снаружи правил UFW.
+check_tunnel() {
+  [ "$TUNNEL_ENABLED" = true ] || return 0
+  local missing="" p regex="" bad_ufw
+  if ! systemctl is-active -q infra-tunnel 2>/dev/null; then
+    problem "Служба туннеля infra-tunnel не работает" "sudo infra-tunnel check; sudo journalctl -u infra-tunnel -n 30"
+  fi
+  for p in "${TUNNEL_PORTS[@]}"; do
+    ss -lntH "( sport = :$p )" 2>/dev/null | grep -q . || missing+="$p, "
+    regex+="${regex:+|}$p"
+  done
+  if [ -n "$missing" ]; then
+    problem "Порты туннеля не слушаются: ${missing%, }" "sudo infra-tunnel check; sudo systemctl restart infra-tunnel"
+  fi
+  if [ -n "$regex" ]; then
+    bad_ufw=$(ufw show added 2>/dev/null | awk -v re="$regex" '
+      /^ufw allow / {
+        sub(/^ufw allow /, "")
+        if ($0 ~ /from (172\.20\.0\.0\/16|127\.)/) next
+        if ($0 ~ ("(^| )(" re ")(/tcp)?( |$)") || $0 ~ ("(^| )port ([0-9,]*,)?(" re ")(,| |$)")) {
+          out = (out ? out "; " : "") $0
+        }
+      }
+      END { print out }')
+    if [ -n "$bad_ufw" ]; then
+      problem "Порты туннеля открыты в ufw снаружи: $bad_ufw" "Убрать: sudo ufw delete allow <правило>"
+    fi
   fi
 }
 
@@ -803,6 +836,7 @@ check_dns
 check_ssh_open
 check_rootless
 check_mail
+check_tunnel
 # Контейнеры — в общем Docker и в Docker каждого проекта без root (rootless: true)
 for DOCKER_HOST in "" $(jq -r '[.[].sock] | unique[]' /usr/local/etc/infra-rootless.json 2>/dev/null); do
   if [ -n "$DOCKER_HOST" ]; then export DOCKER_HOST; else unset DOCKER_HOST; fi

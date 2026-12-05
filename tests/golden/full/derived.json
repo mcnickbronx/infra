@@ -118,5 +118,34 @@
         "2001:db8:40::/64",
         "2001:db8::77",
         "203.0.113.50"
-    ]
+    ],
+    "tunnel_docker_ports": [
+        13128
+    ],
+    "tunnel_enabled": true,
+    "tunnel_forwards": [
+        {
+            "docker": true,
+            "local_port": 13128,
+            "name": "proxy",
+            "remote_host": "127.0.0.1",
+            "remote_port": 3128
+        },
+        {
+            "docker": false,
+            "local_port": 18080,
+            "name": "aux",
+            "remote_host": "127.0.0.1",
+            "remote_port": 8080
+        }
+    ],
+    "tunnel_has_rootful_projects": true,
+    "tunnel_has_rootless_projects": true,
+    "tunnel_host": "203.0.113.50",
+    "tunnel_needs_infra0": false,
+    "tunnel_port": 22,
+    "tunnel_ufw_ports": [
+        13128
+    ],
+    "tunnel_user": "tunnel"
 }

@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+# Управляется Ansible (роль tunnel, docs/tunnel.md).
+# Диагностика и управление исходящим SSH-туннелем infra-tunnel.
+#   sudo infra-tunnel status   — состояние службы, порты и адреса подключения (по умолчанию)
+#   sudo infra-tunnel check    — проверка службы, ключа, слушаемых портов и правил UFW
+#   sudo infra-tunnel restart  — перезапуск службы infra-tunnel
+#   sudo infra-tunnel logs [N] — последние N строк журнала (по умолчанию 50)
+import json
+import os
+import pathlib
+import re
+import stat
+import subprocess
+import sys
+
+CONFIG_PATH = pathlib.Path(os.environ.get("INFRA_TUNNEL_CONFIG", "/etc/infra-tunnel/config.json"))
+KEY_PATH = pathlib.Path(os.environ.get("INFRA_TUNNEL_KEY", "/etc/infra-tunnel/key"))
+UNIT = "infra-tunnel"
+
+
+def load_config(path=CONFIG_PATH):
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def listening_ports(ss_output):
+    """Разобрать вывод `ss -lntH`: множество слушаемых локальных портов (int)."""
+    ports = set()
+    for line in ss_output.splitlines():
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        addr = parts[3]
+        if ":" not in addr:
+            continue
+        port_s = addr.rsplit(":", 1)[1]
+        if port_s.isdigit():
+            ports.add(int(port_s))
+    return ports
+
+
+def exposed_ufw_rules(ufw_added, ports):
+    """Правила UFW, открывающие порты туннеля снаружи (не из 172.20.0.0/16 и не с 127.*)."""
+    if not ports:
+        return []
+    port_set = {str(int(p)) for p in ports}
+    exposed = []
+    for raw in ufw_added.splitlines():
+        line = raw.strip()
+        if not line.startswith("ufw allow "):
+            continue
+        body = line[len("ufw allow "):]
+        if re.search(r"\bfrom (172\.20\.0\.0/16|127\.)", body):
+            continue
+        found = set()
+        for m in re.finditer(r"(?:^| )(\d+)(?:/tcp)?(?=$| )", body):
+            if m.group(1) in port_set:
+                found.add(m.group(1))
+        for m in re.finditer(r"(?:^| )port ([0-9,]+)(?=$| )", body):
+            for p in m.group(1).split(","):
+                if p in port_set:
+                    found.add(p)
+        if found:
+            exposed.append(body)
+    return exposed
+
+
+def forward_endpoints(cfg, fwd):
+    """Читаемый список адресов, по которым доступен проброс."""
+    port = int(fwd["local_port"])
+    eps = [f"127.0.0.1:{port} (хост)"]
+    if fwd.get("docker"):
+        if cfg.get("has_rootful_projects"):
+            eps.append(f"172.20.<net>.1:{port} (Docker)")
+        if cfg.get("has_rootless_projects"):
+            rootless_ip = cfg.get("rootless_ip", "10.199.0.1")
+            eps.append(f"{rootless_ip}:{port} (rootless)")
+    return eps
+
+
+def run_capture(argv):
+    return subprocess.run(argv, capture_output=True, text=True)
+
+
+def cmd_status(cfg):
+    svc = run_capture(["systemctl", "is-active", UNIT])
+    active = svc.returncode == 0
+    ss_res = run_capture(["ss", "-lntH"])
+    ports = listening_ports(ss_res.stdout) if ss_res.returncode == 0 else set()
+    print(f"Служба {UNIT}: {'active' if active else (svc.stdout.strip() or 'inactive')}")
+    print(f"Шлюз: {cfg['user']}@{cfg['host']}:{cfg['port']}"
+          f" (known_hosts: {'закреплён' if cfg.get('host_key_pinned') else 'accept-new'})")
+    print("Пробросы:")
+    for fwd in cfg.get("forwards", []):
+        lp = int(fwd["local_port"])
+        state = "LISTEN" if lp in ports else "НЕТ СЛУШАТЕЛЯ"
+        eps = ", ".join(forward_endpoints(cfg, fwd))
+        print(f"  {fwd['name']}: :{lp} -> {fwd['remote_host']}:{fwd['remote_port']} [{state}] | {eps}")
+    return 0 if active else 1
+
+
+def cmd_check(cfg):
+    errors = []
+    svc = run_capture(["systemctl", "is-active", UNIT])
+    if svc.returncode == 0:
+        print(f"[ok]   служба {UNIT} работает")
+    else:
+        msg = f"служба {UNIT} не работает ({svc.stdout.strip() or 'inactive'})"
+        print(f"[FAIL] {msg}")
+        errors.append(msg)
+
+    if KEY_PATH.is_file():
+        mode = stat.S_IMODE(KEY_PATH.stat().st_mode)
+        if mode == 0o600:
+            print(f"[ok]   ключ {KEY_PATH} (права 0600)")
+        else:
+            msg = f"права на ключ {KEY_PATH}: {oct(mode)}, нужны 0600"
+            print(f"[FAIL] {msg}")
+            errors.append(msg)
+    else:
+        msg = f"нет рабочего ключа {KEY_PATH}"
+        print(f"[FAIL] {msg}")
+        errors.append(msg)
+
+    ss_res = run_capture(["ss", "-lntH"])
+    listening = listening_ports(ss_res.stdout) if ss_res.returncode == 0 else set()
+    all_ports = [int(f["local_port"]) for f in cfg.get("forwards", [])]
+    missing = [p for p in all_ports if p not in listening]
+    if not missing:
+        print(f"[ok]   все локальные порты слушаются: {', '.join(str(p) for p in all_ports)}")
+    else:
+        msg = f"не слушаются порты: {', '.join(str(p) for p in missing)}"
+        print(f"[FAIL] {msg}")
+        errors.append(msg)
+
+    ufw_res = run_capture(["ufw", "show", "added"])
+    if ufw_res.returncode == 0:
+        bad = exposed_ufw_rules(ufw_res.stdout, all_ports)
+        if not bad:
+            print("[ok]   порты туннеля не открыты в UFW снаружи")
+        else:
+            msg = f"порты туннеля открыты в UFW снаружи: {'; '.join(bad)}"
+            print(f"[FAIL] {msg}")
+            errors.append(msg)
+    else:
+        print("[warn] не удалось проверить правила UFW (нужен root)")
+
+    return 1 if errors else 0
+
+
+def cmd_restart():
+    res = subprocess.run(["systemctl", "restart", UNIT])
+    if res.returncode != 0:
+        return res.returncode
+    cfg = load_config()
+    return cmd_status(cfg) if cfg else 0
+
+
+def cmd_logs(lines=50):
+    res = subprocess.run(["journalctl", "-u", UNIT, "-n", str(lines), "--no-pager"])
+    return res.returncode
+
+
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else list(argv)
+    action = args[0] if args else "status"
+    if action in ("-h", "--help", "help"):
+        print("Использование: sudo infra-tunnel [status|check|restart|logs [N]]")
+        return 0
+    if action == "logs":
+        n = 50
+        if len(args) > 1:
+            if not args[1].isdigit() or int(args[1]) < 1:
+                print("infra-tunnel logs: количество строк должно быть положительным числом", file=sys.stderr)
+                return 2
+            n = int(args[1])
+        return cmd_logs(n)
+    cfg = load_config()
+    if cfg is None:
+        print("Исходящий SSH-туннель не настроен (нет /etc/infra-tunnel/config.json; включение — tunnel.enabled: true в server.yml)",
+              file=sys.stderr)
+        return 1
+    if action == "status":
+        return cmd_status(cfg)
+    if action == "check":
+        return cmd_check(cfg)
+    if action == "restart":
+        return cmd_restart()
+    print(f"Неизвестная команда: {action}. Доступно: status, check, restart, logs", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

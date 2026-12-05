@@ -1,0 +1,11 @@
+{{ {
+  'host': tunnel_host,
+  'port': tunnel_port | int,
+  'user': tunnel_user,
+  'host_key_pinned': tunnel_host_key != '',
+  'rootless_ip': rootless_db_ip,
+  'has_rootful_projects': tunnel_has_rootful_projects | bool,
+  'has_rootless_projects': tunnel_has_rootless_projects | bool,
+  'ufw_ports': tunnel_ufw_ports,
+  'forwards': tunnel_forwards
+} | to_nice_json(sort_keys=true) }}

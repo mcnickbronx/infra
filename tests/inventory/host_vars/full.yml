@@ -11,6 +11,20 @@ mail:
   hostname: mail.fixture.test
   dkim_selector: infra
   rate_limit_per_min: 60
+tunnel:
+  enabled: true
+  host: 203.0.113.50
+  port: 22
+  user: tunnel
+  host_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeFixtureHostKeyForGoldenRenderTest12345"
+  forwards:
+    - name: proxy
+      local_port: 13128
+      remote_port: 3128
+      docker: true
+    - name: aux
+      local_port: 18080
+      remote_port: 8080
 
 docker_users: [dina]
 projects:

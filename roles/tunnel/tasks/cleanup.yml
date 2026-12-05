@@ -1,0 +1,44 @@
+# Выключение исходящего SSH-туннеля, если ранее он был включён движком (маркер — /etc/infra-tunnel/config.json).
+# На сервере, где туннель не включали, ничего не делает. Исходный ключ /etc/infra/tunnel_key не удаляется.
+
+- name: Включался ли туннель движком на этом сервере
+  ansible.builtin.stat:
+    path: /etc/infra-tunnel/config.json
+  register: tunnel_managed
+  check_mode: false
+
+- name: Выключение службы и уборка правил туннеля
+  when: tunnel_managed.stat.exists
+  block:
+    - name: Служба infra-tunnel остановлена и выключена
+      ansible.builtin.systemd:
+        name: infra-tunnel
+        state: stopped
+        enabled: false
+      failed_when: false
+
+    - name: Скрипт синхронизации UFW для туннеля есть на сервере
+      ansible.builtin.stat:
+        path: /usr/local/sbin/infra-tunnel-sync-ufw
+      register: tunnel_ufw_cleanup_bin
+      check_mode: false
+
+    - name: Файрвол — правила infra-tunnel убраны
+      ansible.builtin.command:
+        argv: "{{ ['/usr/local/sbin/infra-tunnel-sync-ufw'] + (['--check'] if ansible_check_mode else []) + ['--empty'] }}"
+      register: tunnel_ufw_cleanup
+      changed_when: "'CHANGED' in tunnel_ufw_cleanup.stdout"
+      failed_when: tunnel_ufw_cleanup.rc not in [0, 1] or (tunnel_ufw_cleanup.rc == 1 and not ansible_check_mode)
+      check_mode: false
+      when: tunnel_ufw_cleanup_bin.stat.exists
+
+    - name: Файлы службы и рабочей конфигурации туннеля убраны (/etc/infra/tunnel_key сохранён)
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/infra-tunnel/config.json
+        - /etc/infra-tunnel/known_hosts
+        - /etc/infra-tunnel/key
+        - /etc/systemd/system/infra-tunnel.service
+      notify: Reload systemd

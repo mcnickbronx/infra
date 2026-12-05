@@ -1,0 +1,9 @@
+{% if tunnel_host_key %}
+{% if tunnel_port | int == 22 %}
+{{ tunnel_host }} {{ tunnel_host_key }}
+{% else %}
+[{{ tunnel_host }}]:{{ tunnel_port }} {{ tunnel_host_key }}
+{% endif %}
+{% else %}
+# Ключ хоста шлюза не закреплён в server.yml (используется accept-new в /var/lib/infra-tunnel/known_hosts).
+{% endif %}

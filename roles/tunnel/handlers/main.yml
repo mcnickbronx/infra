@@ -1,0 +1,11 @@
+- name: Reload systemd
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: not ansible_check_mode
+
+- name: Restart infra-tunnel
+  ansible.builtin.systemd:
+    name: infra-tunnel
+    state: restarted
+    daemon_reload: true
+  when: not ansible_check_mode

@@ -10,6 +10,13 @@
 
 ## Не выпущено
 
+- Добавлена опциональная роль `roles/tunnel` (`tunnel.enabled: true` в `server.yml`, по умолчанию
+  выключена): непривилегированная служба `infra-tunnel` для постоянного исходящего SSH-туннеля с
+  локальным пробросом портов на `127.0.0.1` и (при `docker: true`) для контейнеров проектов
+  (`172.20.0.0/16` через UFW или `infra0` для `rootless`), приватный ключ `/etc/infra/tunnel_key`
+  (`0600`), утилиты `infra-tunnel` и `infra-tunnel-sync-ufw`, проверки в `preflight` и
+  `health-check.sh`, строка в `infra status` (`docs/tunnel.md`).
+
 ## v2.6.1 — 2026-12-03 — Фикс пути конфигурации Cyrus SASL в Postfix на Ubuntu 26.04
 
 - В роли `mail` явно задан `cyrus_sasl_config_path = /etc/postfix/sasl` в `main.cf`: на Ubuntu 26.04

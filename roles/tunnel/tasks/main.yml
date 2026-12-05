@@ -1,0 +1,11 @@
+# Опциональный исходящий SSH-туннель к внешнему шлюзу (docs/tunnel.md).
+# По умолчанию выключен (tunnel.enabled: false): на сервере ничего не ставится.
+# Если туннель был включён раньше и затем выключен — cleanup.yml остановит службу и уберёт правила UFW.
+
+- name: Настройка исходящего SSH-туннеля
+  ansible.builtin.include_tasks: setup.yml
+  when: tunnel_enabled
+
+- name: Выключение исходящего SSH-туннеля (если ранее был включён движком)
+  ansible.builtin.include_tasks: cleanup.yml
+  when: not tunnel_enabled

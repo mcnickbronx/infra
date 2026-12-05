@@ -1,0 +1,104 @@
+# Проверки описания исходящего SSH-туннеля (tunnel: в server.yml).
+# Только статика — без сети и диска, чтобы работало в tests/render.yml и tests/invalid.yml.
+# Наличие приватного ключа /etc/infra/tunnel_key проверяет роль tunnel; живую проверку делает sudo infra-tunnel check.
+
+- name: tunnel в server.yml — словарь с известными ключами
+  vars:
+    known: [enabled, host, port, user, host_key, forwards]
+    extra: "{{ (tunnel | list | difference(known)) if tunnel is mapping else [] }}"
+  ansible.builtin.assert:
+    that:
+      - tunnel is mapping
+      - extra | length == 0
+    fail_msg: >-
+      tunnel в {{ infra_dir }}/server.yml: {{ ('неизвестные ключи ' ~ extra | string ~ ' — известные: ' ~ known | join(', '))
+      if tunnel is mapping else 'должен быть словарём (enabled, host, port, user, host_key, forwards)' }}
+    quiet: true
+
+- name: tunnel.enabled — true или false
+  ansible.builtin.assert:
+    that: tunnel.enabled is not defined or tunnel.enabled is boolean
+    fail_msg: "tunnel.enabled в {{ infra_dir }}/server.yml — true или false, без кавычек"
+    quiet: true
+
+- name: При включённом туннеле заданы корректные host, port, user и host_key
+  vars:
+    host_re: '^[a-zA-Z0-9._:-]+\Z'
+    user_re: '^[a-z_][a-z0-9_-]{0,31}\Z'
+    key_re: '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]{20,}( .*)?\Z'
+    hk: "{{ tunnel.host_key | default('', true) }}"
+  ansible.builtin.assert:
+    that:
+      - tunnel.host is defined and tunnel.host is string
+      - tunnel.host | trim | length > 0
+      - tunnel.host | trim is match(host_re)
+      - tunnel.host | lower is not search('замените|(^|\.)example\.(com|org|net)\Z')
+      - tunnel.port is not defined or (tunnel.port is not boolean
+        and (tunnel.port | string) is match('^[0-9]+\Z')
+        and tunnel.port | int >= 1 and tunnel.port | int <= 65535)
+      - tunnel.user is defined and tunnel.user is string
+      - tunnel.user | trim is match(user_re)
+      - hk == '' or (hk is string and '\n' not in hk and hk | trim is match(key_re) and hk is not search('замените'))
+    fail_msg: >-
+      tunnel в {{ infra_dir }}/server.yml: при enabled: true нужны host (IP или домен, не example.com),
+      user (логин SSH), port (1..65535, по умолчанию 22) и необязательный однострочный host_key
+    quiet: true
+  when: tunnel_enabled
+
+- name: При включённом туннеле задан непустой список forwards
+  ansible.builtin.assert:
+    that:
+      - tunnel.forwards is defined
+      - tunnel.forwards is sequence and tunnel.forwards is not string and tunnel.forwards is not mapping
+      - tunnel.forwards | length > 0
+    fail_msg: "tunnel.forwards в {{ infra_dir }}/server.yml: нужен непустой список пробросов портов (name, local_port, remote_port)"
+    quiet: true
+  when: tunnel_enabled
+
+- name: Каждый элемент tunnel.forwards описан корректно
+  vars:
+    known: [name, local_port, remote_host, remote_port, docker]
+    name_re: '^[a-z0-9][a-z0-9_-]{0,31}\Z'
+    host_re: '^[a-zA-Z0-9._:-]+\Z'
+    reserved_ports: [5432, 8099, 8891]
+    lp_ok: >-
+      {{ item is mapping and item.local_port is defined and item.local_port is not boolean
+         and (item.local_port | string) is match('^[0-9]+\Z')
+         and item.local_port | int >= 1024 and item.local_port | int <= 65535
+         and (item.local_port | int) not in reserved_ports }}
+    rp_ok: >-
+      {{ item is mapping and item.remote_port is defined and item.remote_port is not boolean
+         and (item.remote_port | string) is match('^[0-9]+\Z')
+         and item.remote_port | int >= 1 and item.remote_port | int <= 65535 }}
+    rh_ok: >-
+      {{ item is mapping and (item.remote_host is not defined
+         or (item.remote_host is string and item.remote_host | trim | length > 0 and item.remote_host | trim is match(host_re))) }}
+  ansible.builtin.assert:
+    that:
+      - item is mapping
+      - item.keys() | difference(known) | length == 0
+      - item.name is defined and item.name is string and item.name | trim is match(name_re)
+      - lp_ok
+      - rp_ok
+      - rh_ok
+      - item.docker is not defined or item.docker is boolean
+    fail_msg: >-
+      tunnel.forwards в {{ infra_dir }}/server.yml: каждый элемент — словарь (name, local_port 1024..65535
+      кроме 5432/8099/8891, remote_port 1..65535, необязательные remote_host и docker: true/false)
+    quiet: true
+  loop: "{{ tunnel.forwards | default([]) }}"
+  loop_control:
+    label: "{{ item.name | default('?') if item is mapping else '?' }}"
+  when: tunnel_enabled
+
+- name: В tunnel.forwards нет повторяющихся имён и локальных портов
+  vars:
+    names: "{{ tunnel_forwards | map(attribute='name') | list }}"
+    ports: "{{ tunnel_forwards | map(attribute='local_port') | list }}"
+  ansible.builtin.assert:
+    that:
+      - names | length == (names | unique | length)
+      - ports | length == (ports | unique | length)
+    fail_msg: "tunnel.forwards в {{ infra_dir }}/server.yml: имена name и порты local_port не должны повторяться"
+    quiet: true
+  when: tunnel_enabled

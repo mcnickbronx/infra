@@ -1,0 +1,8 @@
+expect_error: "имена name и порты local_port не должны повторяться"
+tunnel:
+  enabled: true
+  host: 203.0.113.50
+  user: tunnel
+  forwards:
+    - { name: a, local_port: 13128, remote_port: 3128 }
+    - { name: b, local_port: 13128, remote_port: 3129 }

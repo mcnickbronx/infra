@@ -701,6 +701,13 @@ cmd_status() {
     mail_q=$(find /var/spool/postfix/deferred -type f 2>/dev/null | wc -l | tr -d ' ')
     echo "Почта: ${mail_host:-включена} · postfix $mail_pf, opendkim $mail_dk · очередь: $mail_q (проверка — sudo infra-mail check)"
   fi
+  if [ -f /etc/infra-tunnel/config.json ]; then
+    local tun_host tun_st tun_ports
+    tun_host=$(jq -r '.host // ""' /etc/infra-tunnel/config.json 2>/dev/null || true)
+    systemctl is-active -q infra-tunnel 2>/dev/null && tun_st="ок" || tun_st="НЕ работает"
+    tun_ports=$(jq -r '[.forwards[].local_port | tostring] | join(", ")' /etc/infra-tunnel/config.json 2>/dev/null || true)
+    echo "Туннель: ${tun_host:-включён} · infra-tunnel $tun_st · порты: ${tun_ports:-—} (проверка — sudo infra-tunnel check)"
+  fi
 
   echo
   if [ ! -s /etc/restic/projects.json ]; then

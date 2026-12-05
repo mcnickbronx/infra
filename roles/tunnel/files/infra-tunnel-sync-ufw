@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+# Управляется Ansible (роль tunnel).
+# Приводит правила UFW с комментарием infra-tunnel к списку портов ufw_ports из config.json:
+# разрешает TCP только из сетей проектов (172.20.0.0/16), лишние правила infra-tunnel удаляет.
+# Правила без этого комментария не трогает.
+#   infra-tunnel-sync-ufw <config.json>          — привести ufw к списку
+#   infra-tunnel-sync-ufw --check <config.json>  — только показать расхождения (код 1, если есть)
+#   infra-tunnel-sync-ufw --empty                — удалить все правила infra-tunnel
+#   infra-tunnel-sync-ufw --check --empty        — проверить, остались ли правила infra-tunnel
+import json
+import re
+import subprocess
+import sys
+
+TAG = "infra-tunnel"
+SUBNET = "172.20.0.0/16"
+RULE = re.compile(r"^ufw allow from (\S+) to any port (\d+) proto tcp comment '" + TAG + "'$")
+
+
+def desired_rules(ports):
+    """Список портов из config.json -> {(подсеть, порт)}."""
+    return {(SUBNET, str(int(port))) for port in ports}
+
+
+def existing_rules(added):
+    """Наши правила (с пометкой infra-tunnel) из вывода `ufw show added`: {(адрес, порт)}."""
+    found = set()
+    for line in added.splitlines():
+        m = RULE.match(line.strip())
+        if m:
+            found.add((m.group(1), m.group(2)))
+    return found
+
+
+def plan(desired, existing):
+    """Что добавить и что удалить — в постоянном порядке."""
+    return sorted(desired - existing), sorted(existing - desired)
+
+
+def ufw(*args):
+    subprocess.run(["ufw", *args], check=True, stdout=subprocess.DEVNULL)
+
+
+def load_ports(target):
+    if target == "--empty":
+        return []
+    with open(target, encoding="utf-8") as f:
+        data = json.load(f)
+    return data.get("ufw_ports", [])
+
+
+def main(target, check=False):
+    desired = desired_rules(load_ports(target))
+    added = subprocess.run(["ufw", "show", "added"], check=True, capture_output=True, text=True).stdout
+    to_add, to_delete = plan(desired, existing_rules(added))
+    for net, port in to_add:
+        if not check:
+            ufw("allow", "from", net, "to", "any", "port", port, "proto", "tcp", "comment", TAG)
+        print(f"+ {net} -> {port}")
+    for net, port in to_delete:
+        if not check:
+            ufw("delete", "allow", "from", net, "to", "any", "port", port, "proto", "tcp")
+        print(f"- {net} -> {port}")
+    print("CHANGED" if to_add or to_delete else "OK")
+    return 1 if check and (to_add or to_delete) else 0
+
+
+if __name__ == "__main__":
+    args = sys.argv[1:]
+    check_mode = False
+    if args and args[0] == "--check":
+        check_mode = True
+        args = args[1:]
+    if len(args) != 1:
+        print("Использование: infra-tunnel-sync-ufw [--check] <config.json|--empty>", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(main(args[0], check=check_mode))

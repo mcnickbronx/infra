@@ -1,0 +1,3 @@
+expect_error: "tunnel.enabled в /etc/infra/server.yml — true или false"
+tunnel:
+  enabled: "true"

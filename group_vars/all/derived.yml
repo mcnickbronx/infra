@@ -97,3 +97,35 @@ mail_domains: "{{ mail_project_info.values() | map(attribute='domains') | flatte
 # Есть ли среди почтовых проектов обычные (не rootless) и rootless — от этого зависят интерфейсы Postfix и UFW
 mail_has_rootful_projects: "{{ (mail_projects | map(attribute='key') | difference(rootless_projects) | list | length) > 0 }}"
 mail_has_rootless_projects: "{{ (mail_projects | map(attribute='key') | intersect(rootless_projects) | list | length) > 0 }}"
+
+# Исходящий SSH-туннель (опционально, docs/tunnel.md). Включается tunnel.enabled: true
+tunnel_enabled: "{{ (tunnel.enabled | default(false)) is sameas true if tunnel is mapping else false }}"
+tunnel_host: "{{ tunnel.host | default('') | string | trim if (tunnel is mapping and tunnel.host is defined) else '' }}"
+tunnel_port: >-
+  {{ tunnel.port | int if (tunnel is mapping and tunnel.port is defined
+     and (tunnel.port | string) is match('^[0-9]+$')) else 22 }}
+tunnel_user: "{{ tunnel.user | default('') | string | trim if (tunnel is mapping and tunnel.user is defined) else '' }}"
+tunnel_host_key: "{{ tunnel.host_key | default('') | string | trim if (tunnel is mapping and tunnel.host_key is defined) else '' }}"
+tunnel_forwards: >-
+  {%- set items = [] -%}
+  {%- if tunnel is mapping and tunnel.forwards is defined and tunnel.forwards is sequence
+         and tunnel.forwards is not string and tunnel.forwards is not mapping -%}
+  {%-   for f in tunnel.forwards if f is mapping -%}
+  {%-     set _ = items.append({
+            'name': (f.name | default('') | string | trim),
+            'local_port': (f.local_port | int) if (f.local_port is defined and (f.local_port | string) is match('^[0-9]+$')) else 0,
+            'remote_host': (f.remote_host | default('127.0.0.1') | string | trim),
+            'remote_port': (f.remote_port | int) if (f.remote_port is defined and (f.remote_port | string) is match('^[0-9]+$')) else 0,
+            'docker': (f.docker | default(false)) is sameas true
+          }) -%}
+  {%-   endfor -%}
+  {%- endif -%}
+  {{ items }}
+tunnel_has_rootful_projects: "{{ (projects | dict2items | rejectattr('key', 'in', rootless_projects) | list | length) > 0 }}"
+tunnel_has_rootless_projects: "{{ (rootless_projects | length) > 0 }}"
+tunnel_docker_ports: >-
+  {{ tunnel_forwards | selectattr('docker', 'equalto', true) | map(attribute='local_port') | sort | list }}
+tunnel_ufw_ports: >-
+  {{ tunnel_docker_ports if (tunnel_enabled and tunnel_has_rootful_projects) else [] }}
+tunnel_needs_infra0: >-
+  {{ tunnel_enabled and (tunnel_docker_ports | length > 0) and (not tunnel_has_rootful_projects) and tunnel_has_rootless_projects }}

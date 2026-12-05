@@ -1,0 +1,7 @@
+expect_error: "при enabled: true нужны host"
+tunnel:
+  enabled: true
+  host: gw.example.com
+  user: tunnel
+  forwards:
+    - { name: proxy, local_port: 13128, remote_port: 3128 }

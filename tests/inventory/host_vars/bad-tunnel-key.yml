@@ -1,0 +1,8 @@
+expect_error: "неизвестные ключи"
+tunnel:
+  enabled: true
+  host: 203.0.113.50
+  user: tunnel
+  unknown_opt: true
+  forwards:
+    - { name: proxy, local_port: 13128, remote_port: 3128 }
