@@ -109,7 +109,7 @@
 # Все ключи с пояснениями — server.yml.example
 - name: У проектов только известные ключи
   vars:
-    known: [net, domains, db, db_conn_limit, db_statement_timeout, memory, cpus, autodeploy, backup_hourly, backup_every, devs, rootless, image, mail]
+    known: [net, domains, db, db_conn_limit, db_statement_timeout, memory, cpus, autodeploy, backup, backup_hourly, backup_every, devs, rootless, image, mail]
   ansible.builtin.assert:
     that: item.value.keys() | difference(known) | length == 0
     fail_msg: >-
@@ -163,6 +163,21 @@
       access_link_host — имя хоста (access.example.ru), без https:// и пути, или пусто (<IP>.sslip.io)
     quiet: true
 
+# Глобальные настройки бэкапа: окно хранения всех частых снимков и общие исключения restic
+- name: backup_keep_recent — пусто или число с h/d; backup_default_exclude — список непустых масок
+  ansible.builtin.assert:
+    that:
+      - backup_keep_recent is string
+      - backup_keep_recent == '' or backup_keep_recent is match('^[1-9][0-9]*[hd]$')
+      - backup_default_exclude is sequence and backup_default_exclude is not string and backup_default_exclude is not mapping
+      - backup_default_exclude | reject('string') | list | length == 0
+      - backup_default_exclude | select('match', '^\s*$') | list | length == 0
+      - backup_default_exclude | select('search', '[\r\n]') | list | length == 0
+    fail_msg: >-
+      backup_keep_recent — пустая строка "" или длительность "<число>h"/"<число>d" (например "24h", "7d");
+      backup_default_exclude — список непустых строк-масок без переносов строки
+    quiet: true
+
 # Частые снимки: backup_hourly — что (db — только база, у проекта должна быть база; all — база
 # и папки проекта), backup_every — как часто, минут. true или опечатка выглядели бы включёнными,
 # а снимков бы не было. Значения backup_every делят друг друга: таймер срабатывает с шагом самого
@@ -173,6 +188,7 @@
       - item.value.backup_hourly is not defined or item.value.backup_hourly in ['db', 'all']
       - item.value.backup_hourly | default('') != 'db' or item.value.db is defined
       - item.value.backup_every is not defined or (item.value.backup_hourly is defined
+        and item.value.backup_every is not boolean
         and item.value.backup_every | string in ['1', '5', '15', '30', '60'])
     fail_msg: >-
       Проект '{{ item.key }}': backup_hourly — db (только база; у проекта должна быть db: postgres)
@@ -180,6 +196,36 @@
       (по умолчанию 60), только вместе с backup_hourly
     quiet: true
   loop: "{{ projects | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+# Новый блок backup у проекта: раздельные интервалы db_every / files_every, исключения exclude
+# и окно хранения keep_recent. Смешивать со старыми backup_hourly / backup_every нельзя.
+- name: "backup у проекта — словарь с db_every, files_every, exclude, keep_recent"
+  vars:
+    known_backup_keys: [db_every, files_every, exclude, keep_recent]
+    b: "{{ item.value.backup }}"
+  ansible.builtin.assert:
+    that:
+      - item.value.backup_hourly is not defined and item.value.backup_every is not defined
+      - b is mapping
+      - b.keys() | difference(known_backup_keys) | length == 0
+      - b.db_every is not defined or b.db_every is none or (b.db_every is not boolean
+        and b.db_every | string in ['1', '5', '15', '30', '60'] and item.value.db is defined)
+      - b.files_every is not defined or b.files_every is none or (b.files_every is not boolean
+        and b.files_every | string in ['1', '5', '15', '30', '60'])
+      - b.exclude is not defined or (b.exclude is sequence and b.exclude is not string and b.exclude is not mapping
+        and (b.exclude | reject('string') | list | length == 0)
+        and (b.exclude | select('match', '^\s*$') | list | length == 0)
+        and (b.exclude | select('search', '[\r\n]') | list | length == 0))
+      - b.keep_recent is not defined or (b.keep_recent is string
+        and (b.keep_recent == '' or b.keep_recent is match('^[1-9][0-9]*[hd]$')))
+    fail_msg: >-
+      Проект '{{ item.key }}': backup — словарь с ключами db_every (1, 5, 15, 30 или 60; требует db: postgres),
+      files_every (1, 5, 15, 30 или 60), exclude (список непустых масок без переносов),
+      keep_recent ("" или "<число>h"/"<число>d"); не смешивайте backup с backup_hourly / backup_every
+    quiet: true
+  loop: "{{ projects | dict2items | selectattr('value.backup', 'defined') | list }}"
   loop_control:
     label: "{{ item.key }}"
 
@@ -482,6 +528,24 @@
   ansible.builtin.assert:
     that: notify_summary_time | string is match('^([01][0-9]|2[0-3]):[0-5][0-9]$')
     fail_msg: 'notify_summary_time в {{ infra_dir }}/server.yml — время ЧЧ:ММ в кавычках, например "09:00"'
+    quiet: true
+
+- name: Пороги проверок мониторинга — целые числа в допустимых границах
+  ansible.builtin.assert:
+    that:
+      - site_5xx_alert_count is not boolean
+      - site_5xx_alert_count | string is match('^[0-9]+$')
+      - project_memory_alert_percent is not boolean
+      - project_memory_alert_percent | string is match('^[0-9]+$')
+      - project_memory_alert_percent | int <= 100
+      - pg_conn_alert_percent is not boolean
+      - pg_conn_alert_percent | string is match('^[0-9]+$')
+      - pg_conn_alert_percent | int <= 100
+      - pg_idle_tx_alert_minutes is not boolean
+      - pg_idle_tx_alert_minutes | string is match('^[0-9]+$')
+    fail_msg: >-
+      В {{ infra_dir }}/server.yml: site_5xx_alert_count и pg_idle_tx_alert_minutes — целые числа >= 0;
+      project_memory_alert_percent и pg_conn_alert_percent — целые проценты 0..100 (0 — выключить проверку)
     quiet: true
 
 - name: Telegram — бот задан, чат ещё нет

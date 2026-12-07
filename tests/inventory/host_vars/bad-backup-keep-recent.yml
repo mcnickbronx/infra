@@ -1,0 +1,4 @@
+expect_error: "backup_keep_recent — пустая строка"
+backup_keep_recent: "24m"
+projects:
+  site: {net: 5, devs: [ivan]}

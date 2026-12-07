@@ -5,6 +5,7 @@
 #   sudo infra edit [secrets]               правка server.yml (secrets — secrets.yml: ключи S3, ghcr,
 #                                          Telegram): проверка, что изменится, «Применить?»
 #   sudo infra status                       сервер одним экраном: проекты, бэкап, проблемы
+#   sudo infra errors [проект] [...]        диагностика ошибок: Traefik 5xx/медленные, логи, память, Postgres
 #   sudo infra apply [--check] [-y] [...]   показать, что изменится, и после подтверждения применить
 #                                          (--check — только показать, -y — применить без вопроса)
 #   sudo infra update [--check] [-y]        обновления: Docker, Postgres, Traefik, пакеты, перезагрузка
@@ -28,8 +29,8 @@ trap 'rm -f "${CLEANUP[@]}"' EXIT
 
 die() { echo "infra: $*" >&2; exit 1; }
 
-# Справка — шапка этого файла, строки 2–15: добавили строку в шапку — поправьте диапазон
-usage() { sed -n '2,15s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
+# Справка — шапка этого файла, строки 2–16: добавили строку в шапку — поправьте диапазон
+usage() { sed -n '2,16s/^# \{0,1\}//p' "$0"; exit "${1:-0}"; }
 
 # ---------- Окружение ----------
 check_setup() {
@@ -662,8 +663,17 @@ cmd_status() {
   if [ -n "$line" ]; then line=$(event_text "$line"); else line="ещё не было (ночью, около 03:00)"; fi
   if filled "$CONF/server.yml" restic_s3_repository_base; then line+=". S3 указан в server.yml"; else line+=". S3 не указан в server.yml"; fi
   echo "Бэкап: $line"
-  hourly=$(jq -r '[.[] | select(.hourly) | .name + (if .hourly == "db" then " — база" else " — база и файлы" end)
-                    + ", каждые \(.every // 60) мин"] | join("; ")' /etc/restic/projects.json 2>/dev/null || true)
+  hourly=$(jq -r '[.[] |
+    if (.db_every != null) or (.files_every != null) then
+      if (.db_every != null) and (.files_every != null) then
+        if .db_every == .files_every then "\(.name) — база и файлы, каждые \(.db_every) мин"
+        else "\(.name) — база каждые \(.db_every) мин, файлы каждые \(.files_every) мин" end
+      elif .db_every != null then "\(.name) — база, каждые \(.db_every) мин"
+      else "\(.name) — файлы, каждые \(.files_every) мин" end
+    elif .hourly then
+      .name + (if .hourly == "db" then " — база" else " — база и файлы" end) + ", каждые \(.every // 60) мин"
+    else empty end
+  ] | join("; ")' /etc/restic/projects.json 2>/dev/null || true)
   if [ -n "$hourly" ]; then
     if [ -s /var/lib/backup-hourly/failed ]; then line="ошибка $(cat /var/lib/backup-hourly/failed) — journalctl -u backup-hourly"
     elif [ -f /var/lib/backup-hourly/last-ok ]; then line="последний $(date -r /var/lib/backup-hourly/last-ok '+%F %H:%M')"
@@ -746,6 +756,8 @@ cmd_status() {
   if [ -n "$problems" ]; then echo "Проблемы (health-check):"; echo "$problems"; else echo "Проблем нет (health-check)"; fi
 }
 
+cmd_errors() { exec "$ENGINE/roles/monitoring/files/infra-errors" "$@"; }
+
 # Без параметров в терминале — меню; без терминала (скрипт, ssh без -t) — подсказка, как раньше
 if [ $# = 0 ]; then
   [ -t 0 ] && [ -t 1 ] || usage 1
@@ -755,7 +767,7 @@ command=$1; shift
 case $command in
   init) cmd_init "$@" ;;
   menu) check_setup "$command"; INFRA_WHO=$WHO exec "$ENGINE/infra-menu" ;;
-  edit|status|apply|update|upgrade|run) check_setup "$command"; "cmd_$command" "$@" ;;
+  edit|status|errors|apply|update|upgrade|run) check_setup "$command"; "cmd_$command" "$@" ;;
   run-unit) check_setup "$command"; run_unit "$@" ;;      # служебная: её запускает служба infra-apply
   # tag-signed — служебная: на ней меню показывает только подписанные версии, а установка по докам
   # (ADMIN.md, «Новый сервер») выбирает самую новую подписанную

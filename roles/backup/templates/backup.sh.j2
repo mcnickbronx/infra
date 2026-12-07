@@ -54,12 +54,29 @@ echo "=== system" | tee -a "$LOG"
     --exclude /srv/infra/traefik/logs
 } >>"$LOG" 2>&1 || { FAILED=1; echo "!!! system: ошибка" >>"$LOG"; }
 
-# 3. Хранение: 7 дневных, 4 недельных, 6 месячных — отдельно для каждого тега; у проектов
-#    с частыми снимками (backup_hourly) ещё и по одному в час за последние 48 часов. Именно
-#    --keep-within-hourly, а не --keep-hourly 48: тот оставил бы 48 последних снимков любого
-#    проекта, то есть 48 ночных — полтора месяца вместо недели
-restic forget --prune --group-by tags \
-  --keep-within-hourly 48h --keep-daily 7 --keep-weekly 4 --keep-monthly 6 >>"$LOG" 2>&1 || FAILED=1
+# 3. Хранение (локальный репозиторий; в S3 сервер ничего не удаляет):
+#    • system: 7 дневных, 4 недельных, 6 месячных;
+#    • каждый проект: все снимки за keep_recent (если задан, по умолчанию 24h), по одному в час
+#      за 48h, плюс для полных снимков 7 дневных, 4 недельных, 6 месячных;
+#    • частичные снимки (db-only, files-only) старше 48h и keep_recent локально удаляются —
+#      за прошлые дни уже есть полные ночные снимки.
+#    Именно --keep-within-hourly, а не --keep-hourly 48: тот оставил бы 48 последних снимков
+#    любого проекта, то есть 48 ночных — полтора месяца вместо недели.
+{
+  restic forget --tag system --group-by tags \
+    --keep-daily 7 --keep-weekly 4 --keep-monthly 6 || FAILED=1
+  while read -r name keep_recent; do
+    KEEP_RECENT=()
+    [ -z "$keep_recent" ] || KEEP_RECENT=(--keep-within "$keep_recent")
+    restic forget --tag "project:$name" --group-by tags \
+      "${KEEP_RECENT[@]}" --keep-within-hourly 48h --keep-daily 7 --keep-weekly 4 --keep-monthly 6 || FAILED=1
+    for partial in db-only files-only; do
+      restic forget --tag "project:$name,$partial" --group-by tags \
+        "${KEEP_RECENT[@]}" --keep-within-hourly 48h || FAILED=1
+    done
+  done < <(jq -r '.[] | "\(.name) \(.keep_recent // "")"' /etc/restic/projects.json)
+  restic prune || FAILED=1
+} >>"$LOG" 2>&1
 
 # 4. По воскресеньям проверяем часть данных в локальном репозитории
 if [ "$(date +%u)" = 7 ]; then

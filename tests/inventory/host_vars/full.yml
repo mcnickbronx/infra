@@ -1,5 +1,6 @@
 # Всё включено: каждая настройка, которая влияет на шаблоны.
 restic_s3_repository_base: "s3:https://s3.fixture.test/backups"
+backup_default_exclude: ["*.log", "__pycache__"]
 backup_healthcheck_url: "https://hc.fixture.test/backup"
 monitor_healthcheck_url: "https://hc.fixture.test/monitor"
 access_link_host: access.fixture.test
@@ -63,6 +64,11 @@ projects:
     rootless: true                # без root: своя группа — свой пользователь и Docker
     autodeploy: true              # участникам проекта без root docker_users не нужен
     image: ghcr.io/example/lab
+    backup:
+      db_every: 15                # база каждые 15 минут
+      files_every: 60             # файлы/media раз в час
+      exclude: ["*.tmp", "web/cache/**"]
+      keep_recent: "48h"
     devs: [kira]
     mail:
       from: bot@lab.fixture.test

@@ -1,0 +1,7 @@
+expect_error: "backup — словарь с ключами db_every"
+projects:
+  site:
+    net: 5
+    db: postgres
+    backup: {unknown_key: 15}
+    devs: [ivan]

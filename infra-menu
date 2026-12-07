@@ -455,11 +455,13 @@ diag() {
     menu "Диагностика — только читает:" \
       disk      "Место на диске: что его заняло" \
       resources "Память и процессор: проекты против лимитов, контейнеры" \
-      postgres  "Postgres: размер баз, подключения, медленные запросы" || return 0
+      postgres  "Postgres: размер баз, подключения, медленные запросы" \
+      errors    "Ошибки: 5xx и медленные запросы, логи контейнеров, Postgres" || return 0
     case $REPLY in
       disk) run "место на диске: df, docker system df, du" disk ;;
       resources) run "память и процессор: slice проектов, docker stats" resources ;;
       postgres) run "Postgres: размеры, подключения, pg_stat_statements" postgres ;;
+      errors) run "sudo infra errors" "$INFRA" errors ;;
     esac
   done
 }

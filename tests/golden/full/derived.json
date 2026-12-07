@@ -4,7 +4,12 @@
         "shop",
         "lab"
     ],
+    "backup_default_exclude": [
+        "*.log",
+        "__pycache__"
+    ],
     "backup_hourly_step": 5,
+    "backup_keep_recent": "24h",
     "db_projects": [
         "shop",
         "crm",
@@ -28,7 +33,8 @@
     ],
     "hourly_backup_projects": [
         "shop",
-        "crm"
+        "crm",
+        "lab"
     ],
     "mail_dkim_selector": "infra",
     "mail_domains": [
@@ -89,6 +95,73 @@
     },
     "postgres_memory_share": 0.4,
     "postgres_version": 17,
+    "project_backup_config": {
+        "api_one": {
+            "db_every": null,
+            "exclude": [
+                "*.log",
+                "__pycache__"
+            ],
+            "files_every": null,
+            "keep_recent": "24h"
+        },
+        "api_two": {
+            "db_every": null,
+            "exclude": [
+                "*.log",
+                "__pycache__"
+            ],
+            "files_every": null,
+            "keep_recent": "24h"
+        },
+        "blog": {
+            "db_every": null,
+            "exclude": [
+                "*.log",
+                "__pycache__"
+            ],
+            "files_every": null,
+            "keep_recent": "24h"
+        },
+        "crm": {
+            "db_every": 5,
+            "exclude": [
+                "*.log",
+                "__pycache__"
+            ],
+            "files_every": null,
+            "keep_recent": "24h"
+        },
+        "lab": {
+            "db_every": 15,
+            "exclude": [
+                "*.log",
+                "__pycache__",
+                "*.tmp",
+                "web/cache/**"
+            ],
+            "files_every": 60,
+            "keep_recent": "48h"
+        },
+        "shop": {
+            "db_every": 60,
+            "exclude": [
+                "*.log",
+                "__pycache__"
+            ],
+            "files_every": 60,
+            "keep_recent": "24h"
+        },
+        "static": {
+            "db_every": null,
+            "exclude": [
+                "*.log",
+                "__pycache__"
+            ],
+            "files_every": null,
+            "keep_recent": "24h"
+        }
+    },
     "project_default_cpus": 2.0,
     "project_default_db_conn_limit": 50,
     "project_default_db_statement_timeout": "60s",

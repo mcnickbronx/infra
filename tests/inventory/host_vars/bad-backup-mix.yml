@@ -1,0 +1,8 @@
+expect_error: "не смешивайте backup с backup_hourly / backup_every"
+projects:
+  site:
+    net: 5
+    db: postgres
+    backup_hourly: db
+    backup: {db_every: 15}
+    devs: [ivan]

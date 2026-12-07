@@ -46,9 +46,13 @@ if name == 'restic':
     snapshots = json.loads((root / 'snapshots').read_text())
     if args[0] == 'snapshots':
         assert args[:3] == ['snapshots', '--json', '--tag']
-        assert args[3] in ('project:shop', 'project:shop,db-only')
-        print(json.dumps([s for s in snapshots if args[3] != 'project:shop,db-only'
-                          or 'db-only' in s['tags']]))
+        assert args[3] in ('project:shop', 'project:shop,db-only', 'project:shop,files-only')
+        if args[3] == 'project:shop,db-only':
+            print(json.dumps([s for s in snapshots if 'db-only' in s['tags']]))
+        elif args[3] == 'project:shop,files-only':
+            print(json.dumps([s for s in snapshots if 'files-only' in s['tags']]))
+        else:
+            print(json.dumps(snapshots))
     else:
         assert args[0] == 'restore' and args[2] == '--target' and len(args) == 4
         stage = inside(args[3])
@@ -200,6 +204,26 @@ class RestoreS3(unittest.TestCase):
         self.assertEqual(self.commands('restic')[-1][1], 'c' * 64)
         self.assertEqual(len(self.commands('rsync')), 1)
         self.assertFalse((self.root / 'srv/projects/shop').exists())
+
+    def test_files_only_skipped_by_latest_and_skips_database(self):
+        self.snapshots.append(dict(
+            id='d' * 64, short_id='d' * 8, time='2026-10-25T00:00:00Z',
+            paths=[str(self.root / 'srv/projects/shop')],
+            tags=['project:shop', 'files-only'],
+        ))
+        latest = self.restore()
+        self.assertEqual(latest.returncode, 0, latest.stderr)
+        self.assertEqual(self.commands('restic')[-1][1], 'b' * 64)
+        self.assertIn('Есть снимок только файлов новее: dddddddd', latest.stdout)
+
+        run = self.restore('d' * 8)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn('только файлы: база проекта не меняется', run.stdout)
+        self.assertEqual(self.commands('restic')[-1][1], 'd' * 64)
+        self.assertEqual(len(self.commands('rsync')), 1)
+        self.assertEqual(self.commands('project-db-empty'), [])
+        self.assertEqual(self.commands('pg_restore'), [])
+        self.assertEqual(self.commands('runuser'), [])
 
     def test_restore_failure_cleans_stage(self):
         run = self.restore(fail='restic')

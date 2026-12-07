@@ -1,44 +1,81 @@
 [
     {
         "db": "postgres",
-        "every": 60,
-        "hourly": "all",
+        "db_every": 60,
+        "exclude": [
+            "*.log",
+            "__pycache__"
+        ],
+        "files_every": 60,
+        "keep_recent": "24h",
         "name": "shop"
     },
     {
         "db": "postgres",
-        "every": 5,
-        "hourly": "db",
+        "db_every": 5,
+        "exclude": [
+            "*.log",
+            "__pycache__"
+        ],
+        "files_every": null,
+        "keep_recent": "24h",
         "name": "crm"
     },
     {
         "db": null,
-        "every": null,
-        "hourly": null,
+        "db_every": null,
+        "exclude": [
+            "*.log",
+            "__pycache__"
+        ],
+        "files_every": null,
+        "keep_recent": "24h",
         "name": "blog"
     },
     {
         "db": null,
-        "every": null,
-        "hourly": null,
+        "db_every": null,
+        "exclude": [
+            "*.log",
+            "__pycache__"
+        ],
+        "files_every": null,
+        "keep_recent": "24h",
         "name": "static"
     },
     {
         "db": "postgres",
-        "every": null,
-        "hourly": null,
+        "db_every": 15,
+        "exclude": [
+            "*.log",
+            "__pycache__",
+            "*.tmp",
+            "web/cache/**"
+        ],
+        "files_every": 60,
+        "keep_recent": "48h",
         "name": "lab"
     },
     {
         "db": "postgres",
-        "every": null,
-        "hourly": null,
+        "db_every": null,
+        "exclude": [
+            "*.log",
+            "__pycache__"
+        ],
+        "files_every": null,
+        "keep_recent": "24h",
         "name": "api_one"
     },
     {
         "db": null,
-        "every": null,
-        "hourly": null,
+        "db_every": null,
+        "exclude": [
+            "*.log",
+            "__pycache__"
+        ],
+        "files_every": null,
+        "keep_recent": "24h",
         "name": "api_two"
     }
 ]

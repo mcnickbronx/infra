@@ -21,6 +21,11 @@ HC_URL="https://hc.fixture.test/monitor"
 DISK_LIMIT=80
 DISK_CRITICAL=90    # с этого заполнения ночной бэкап не пишется
 MEM_LIMIT=10
+PROJECT_MEM_LIMIT=85
+SITE_5XX_LIMIT=10
+PG_CONN_LIMIT=80
+PG_IDLE_TX_MIN=5
+CGROUP_ROOT=${HEALTH_CGROUP_ROOT:-/sys/fs/cgroup}
 BACKUP_REPO=/var/backups/restic
 ACME=/srv/infra/traefik/acme/acme.json
 TRAEFIK_LOGS=${HEALTH_TRAEFIK_LOGS:-/srv/infra/traefik/logs}   # журнал запросов Traefik: ошибки сайтов за сутки (--summary)
@@ -28,7 +33,7 @@ PROJECTS=" api_one api_two blog crm lab shop static "     # проекты се�
 UPDATE_CMD="sudo infra update"
 UPDATE_STAMP=${HEALTH_UPDATE_STAMP:-/var/lib/update-last-run}  # отметка последнего update.yml (напоминание в --summary)
 EVENTS=/var/log/infra.log                      # журнал событий: итог ночного бэкапа
-HOURLY="shop crm"   # проекты с частыми снимками (backup_hourly)
+HOURLY="shop crm lab"   # проекты с частыми снимками (backup_hourly)
 HOURLY_LATE=60   # минут без удачных частых снимков — тревога
 STATE=${HEALTH_STATE_DIR:-/var/lib/health-check}/problems   # о чём уже сообщили (--notify)
 FAILED=${STATE%/*}/notify-failed               # не удалось отправить — повтор не раньше чем через час
@@ -201,6 +206,113 @@ check_memory() {
         | awk '{printf "%s ×%s, ", $2, $1}')
   if [ -n "$oom" ]; then
     problem "Нехватка памяти, убиты процессы: ${oom%, }. Поднимите лимит памяти сервиса или ищите утечку"
+  fi
+}
+
+# Форматирование байтов в МБ/ГБ без GNU numfmt (для уведомлений и тестов)
+fmt_bytes() {
+  LC_ALL=C awk -v b="$1" 'BEGIN {
+    if (b >= 1073741824) printf "%.1f ГБ", b / 1073741824
+    else printf "%d МБ", int((b + 524288) / 1048576)
+  }'
+}
+
+# Лимит памяти каждого проекта (proj-<проект>.slice: системный или systemd пользователя для rootless).
+# Из MemoryCurrent вычитается inactive_file из memory.stat (очищаемый файловый кэш), чтобы чтение
+# больших файлов и бэкапов не давало ложных тревог
+check_project_memory() {
+  [ "$PROJECT_MEM_LIMIT" -gt 0 ] || return 0
+  local p user out k v cur max cg inact used pct cur_h max_h
+  for p in $PROJECTS; do
+    user=$(jq -r --arg p "$p" '.[$p].user // ""' "$ROOTLESS_MAP" 2>/dev/null || true)
+    if [ -n "$user" ]; then
+      out=$(timeout 5 systemctl --user -M "$user@" show "proj-$p.slice" \
+        -p MemoryCurrent -p MemoryMax -p ControlGroup 2>/dev/null || true)
+    else
+      out=$(timeout 5 systemctl show "proj-$p.slice" \
+        -p MemoryCurrent -p MemoryMax -p ControlGroup 2>/dev/null || true)
+    fi
+    cur=""; max=""; cg=""
+    while IFS='=' read -r k v; do
+      case $k in
+        MemoryCurrent) cur=$v ;;
+        MemoryMax) max=$v ;;
+        ControlGroup) cg=$v ;;
+      esac
+    done <<<"$out"
+    [[ $cur =~ ^[0-9]+$ && $max =~ ^[0-9]+$ && $max -gt 0 ]] || continue
+    used=$cur
+    if [ -n "$cg" ] && [ -r "$CGROUP_ROOT$cg/memory.stat" ]; then
+      inact=$(awk '$1 == "inactive_file" { print $2; exit }' "$CGROUP_ROOT$cg/memory.stat" 2>/dev/null || true)
+      if [[ $inact =~ ^[0-9]+$ ]]; then
+        used=$(( cur > inact ? cur - inact : 0 ))
+      fi
+    fi
+    pct=$(( used * 100 / max ))
+    if [ "$pct" -ge "$PROJECT_MEM_LIMIT" ]; then
+      cur_h=$(fmt_bytes "$used")
+      max_h=$(fmt_bytes "$max")
+      problem "Проект $p упирается в лимит памяти: ${pct}%" \
+        "Занято $cur_h из $max_h (порог ${PROJECT_MEM_LIMIT}%). Проверить: sudo infra errors $p; поднять лимит — memory в /etc/infra/server.yml"
+    fi
+  done
+}
+
+# Проверки PostgreSQL: подключения к лимитам ролей/сервера и зависшие транзакции (idle in transaction).
+# В уведомления попадают только имена ролей/баз и числа — без текстов SQL-запросов
+check_postgres() {
+  [ "$PG_CONN_LIMIT" -gt 0 ] || [ "$PG_IDLE_TX_MIN" -gt 0 ] || return 0
+  command -v psql >/dev/null 2>&1 || return 0
+  local rows name used lim pct names details user db cnt mins
+  if [ "$PG_CONN_LIMIT" -gt 0 ]; then
+    rows=$(timeout 10 runuser -u postgres -- psql -X -q -tA -F $'\t' -d postgres -c "
+      WITH roles AS (
+        SELECT r.rolname AS name, count(a.pid)::int AS used, r.rolconnlimit AS lim
+        FROM pg_roles r LEFT JOIN pg_stat_activity a ON a.usename = r.rolname
+        WHERE r.rolcanlogin AND r.rolconnlimit > 0
+        GROUP BY r.rolname, r.rolconnlimit
+      ),
+      total AS (
+        SELECT 'всего' AS name, count(*)::int AS used, current_setting('max_connections')::int AS lim
+        FROM pg_stat_activity
+      )
+      SELECT name, used, lim, (used * 100 / lim) AS pct
+      FROM (SELECT * FROM roles UNION ALL SELECT * FROM total) t
+      WHERE lim > 0 AND used * 100 >= lim * $PG_CONN_LIMIT
+      ORDER BY pct DESC, name;
+    " 2>/dev/null) || return 0
+    names=""; details=""
+    while IFS=$'\t' read -r name used lim pct; do
+      [ -n "$name" ] || continue
+      names+="$name, "
+      details+="$name: $used/$lim (${pct}%), "
+    done <<<"$rows"
+    if [ -n "$names" ]; then
+      problem "Postgres: заканчиваются подключения (${names%, })" \
+        "${details%, } (порог ${PG_CONN_LIMIT}%). Проверить: sudo infra errors; увеличить — db_conn_limit в /etc/infra/server.yml"
+    fi
+  fi
+  if [ "$PG_IDLE_TX_MIN" -gt 0 ]; then
+    rows=$(timeout 10 runuser -u postgres -- psql -X -q -tA -F $'\t' -d postgres -c "
+      SELECT coalesce(usename, '?'), coalesce(datname, '?'), count(*)::int,
+             max(extract(epoch FROM now() - xact_start)::int / 60)
+      FROM pg_stat_activity
+      WHERE state LIKE 'idle in transaction%'
+        AND xact_start IS NOT NULL
+        AND now() - xact_start >= make_interval(mins => $PG_IDLE_TX_MIN)
+      GROUP BY usename, datname
+      ORDER BY 4 DESC, 1, 2;
+    " 2>/dev/null) || return 0
+    names=""; details=""
+    while IFS=$'\t' read -r user db cnt mins; do
+      [ -n "$user" ] || continue
+      names+="$user ($db), "
+      details+="$user/$db: $cnt шт., до ${mins} мин, "
+    done <<<"$rows"
+    if [ -n "$names" ]; then
+      problem "Postgres: зависшие транзакции (${names%, })" \
+        "idle in transaction дольше ${PG_IDLE_TX_MIN} мин: ${details%, }. Проверить: sudo infra errors"
+    fi
   fi
 }
 
@@ -724,10 +836,10 @@ ping_healthchecks() {
 # «luk-app: 502 — 3, 504 — 1; med-api: 500 — 2»; 5xx нет — «нет»; ни одной строки не разобрать — «журнал не разобран…»;
 # нет файлов журнала — пусто и код 1. Только POSIX awk: на сервере mawk
 site_errors() {
-  local files=() f out
+  local files=() f out min=${3:-1}
   for f in "$TRAEFIK_LOGS/access.log.1" "$TRAEFIK_LOGS/access.log"; do [ -f "$f" ] && files+=("$f"); done
   [ ${#files[@]} -gt 0 ] || return 1
-  out=$(LC_ALL=C awk -v cutoff="$1" -v until="${2:-99991231235959}" -v routers="${SITE_ROUTERS//$'\n'/ }" '
+  out=$(LC_ALL=C awk -v cutoff="$1" -v until="${2:-99991231235959}" -v min="$min" -v routers="${SITE_ROUTERS//$'\n'/ }" '
     BEGIN {
       split("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec", m, " ")
       for (i = 1; i <= 12; i++) mon[m[i]] = sprintf("%02d", i)
@@ -753,6 +865,7 @@ site_errors() {
     END {
       if (NR && !ok) { print "?"; exit }
       for (name in n) {
+        if (n[name] < min) continue
         s = ""
         for (k = 500; k <= 599; k++) if ((name, k) in c) s = s (s == "" ? "" : ", ") k " — " c[name, k]
         printf "%d\t%s: %s\n", n[name], name, s
@@ -763,6 +876,21 @@ site_errors() {
     "?") echo "журнал не разобран (сменился формат Traefik?) — sudo tail $TRAEFIK_LOGS/access.log" ;;
     *) printf '%s\n' "$out" | paste -sd ';' - | sed 's/;/; /g' ;;
   esac
+}
+
+# Всплеск ответов 5xx за последние 10 минут по роутерам сервера (из журнала Traefik).
+# В Telegram попадают только имена роутеров из labels и числа — без URL и IP посетителей.
+# Неизвестный формат журнала не дублируется каждые 10 минут (об этом сообщает утренняя сводка)
+check_site_5xx() {
+  [ "$SITE_5XX_LIMIT" -gt 0 ] || return 0
+  local cutoff until out names
+  cutoff=$(date -u -d '10 minutes ago' +%Y%m%d%H%M%S 2>/dev/null) || return 0
+  until=$(date -u -d '5 minutes' +%Y%m%d%H%M%S 2>/dev/null) || return 0
+  out=$(site_errors "$cutoff" "$until" "$SITE_5XX_LIMIT") || return 0
+  case $out in ""|"нет"|"журнал не разобран"*) return 0 ;; esac
+  names=$(printf '%s\n' "$out" | awk -F'; ' '{ for (i = 1; i <= NF; i++) { sub(/:.*/, "", $i); printf "%s%s", (i > 1 ? ", " : ""), $i } }')
+  problem "Всплеск ошибок 5xx за 10 минут: $names" \
+    "$out (порог $SITE_5XX_LIMIT). Подробности: sudo infra errors"
 }
 
 # Баны CrowdSec за сутки (--summary): сколько разных адресов забанил сам сервер — всего и по сценариям. cscli alerts list
@@ -831,12 +959,14 @@ check_disk
 check_cpu
 check_free_memory
 check_memory
+check_project_memory
 check_failed_units
 check_dns
 check_ssh_open
 check_rootless
 check_mail
 check_tunnel
+check_postgres
 # Контейнеры — в общем Docker и в Docker каждого проекта без root (rootless: true)
 for DOCKER_HOST in "" $(jq -r '[.[].sock] | unique[]' /usr/local/etc/infra-rootless.json 2>/dev/null); do
   if [ -n "$DOCKER_HOST" ]; then export DOCKER_HOST; else unset DOCKER_HOST; fi
@@ -855,6 +985,7 @@ done
 unset DOCKER_HOST
 check_sites
 check_watch_sites
+check_site_5xx
 check_autodeploy
 check_backup
 check_backup_hourly

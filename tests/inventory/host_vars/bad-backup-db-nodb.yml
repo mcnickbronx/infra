@@ -1,0 +1,6 @@
+expect_error: "требует db: postgres"
+projects:
+  site:
+    net: 5
+    backup: {db_every: 15}
+    devs: [ivan]

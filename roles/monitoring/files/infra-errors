@@ -1,0 +1,679 @@
+#!/usr/bin/env python3
+"""Локальная диагностика ошибок сервера и проектов (только чтение):
+  sudo infra errors [проект] [--since 1h] [--slow 2000] [--lines 30] [--json]
+
+Собирает за указанное окно:
+  - Traefik: топ 5xx по роутерам/путям и медленные запросы (без query-строки);
+  - проекты и контейнеры: память slice (rootful и rootless), рестарты, unhealthy, OOM;
+  - логи контейнеров: трейсбеки (Python/JS/Go) и строки ERROR/CRITICAL/FATAL;
+  - PostgreSQL: подключения к лимитам, idle in transaction и долгие активные запросы.
+
+Ничего не меняет на сервере и ничего не отправляет наружу.
+"""
+import argparse
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+TRAEFIK_LOGS = Path(os.environ.get("INFRA_ERRORS_TRAEFIK_LOGS", "/srv/infra/traefik/logs"))
+PROJECTS_JSON = Path(os.environ.get("INFRA_ERRORS_PROJECTS_JSON", "/etc/restic/projects.json"))
+ROOTLESS_MAP = Path(os.environ.get("INFRA_ERRORS_ROOTLESS_MAP", "/usr/local/etc/infra-rootless.json"))
+CGROUP_ROOT = Path(os.environ.get("INFRA_ERRORS_CGROUP_ROOT", "/sys/fs/cgroup"))
+
+SINCE_RE = re.compile(r"^([1-9][0-9]*)([mhd])$")
+PROJECT_RE = re.compile(r"^[a-z][a-z0-9_]{0,27}$")
+ROUTER_LABEL_RE = re.compile(r"^traefik\.http\.routers\.([A-Za-z0-9_-]+)\.rule$")
+TRAEFIK_LINE_RE = re.compile(
+    r'^[^[]*\[(\d{2}/[A-Z][a-z]{2}/\d{4}:\d{2}:\d{2}:\d{2}) \+0000\] '
+    r'"([A-Z]+) ([^"\s]+)(?: [^"]*)?" '
+    r'(\d{3}) \d+ "-" "-" \d+ "([^"]*)" "[^"]*" (\d+)ms$'
+)
+MONTHS = {
+    "Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
+    "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12,
+}
+ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+TRACEBACK_START_RE = re.compile(r"Traceback \(most recent call last\):")
+JS_STACK_LINE_RE = re.compile(r"^\s+(?:at\s+|Caused by:)")
+GO_PANIC_RE = re.compile(r"^panic:|^fatal error:")
+ERROR_LINE_RE = re.compile(
+    r'(?:^|[\s\[\(:|])(?:CRITICAL|FATAL|ERROR|ERR|Unhandled|Exception)(?:[\s\]\):|]|$)'
+    r'|"level"\s*:\s*"(?:error|critical|fatal)"',
+    re.IGNORECASE,
+)
+# Обычные access-строки без текста ошибки не считаем ошибками, кроме явных 5xx в stdout приложения
+ACCESS_NOISE_RE = re.compile(r'"(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) [^"]+" [1-4]\d{2}\b')
+OOM_KERNEL_RE = re.compile(r"Killed process \d+ \(([^)]+)\)")
+
+
+def utc_now():
+    override = os.environ.get("INFRA_ERRORS_NOW", "").strip()
+    if override:
+        if override.isdigit():
+            return datetime.fromtimestamp(int(override), tz=timezone.utc)
+        return datetime.fromisoformat(override.replace("Z", "+00:00")).astimezone(timezone.utc)
+    return datetime.now(timezone.utc)
+
+
+def parse_since(spec):
+    m = SINCE_RE.match(spec)
+    if not m:
+        raise ValueError("нужен формат <число>m, <число>h или <число>d (например 30m, 1h, 24h)")
+    value, unit = int(m.group(1)), m.group(2)
+    mult = {"m": 60, "h": 3600, "d": 86400}[unit]
+    return value * mult
+
+
+def fmt_bytes(num):
+    if num >= 1073741824:
+        return f"{num / 1073741824:.1f} ГБ"
+    return f"{(num + 524288) // 1048576} МБ"
+
+
+def run_cmd(cmd, *, env=None, timeout=8):
+    try:
+        proc = subprocess.run(
+            cmd,
+            env=env,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+        return proc.returncode, proc.stdout, proc.stderr
+    except FileNotFoundError:
+        return 127, "", f"{cmd[0]}: не найден"
+    except subprocess.TimeoutExpired:
+        return 124, "", f"{cmd[0]}: таймаут ({timeout} с)"
+
+
+def load_json(path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def docker_env(sock):
+    env = dict(os.environ)
+    if sock:
+        env["DOCKER_HOST"] = sock
+    else:
+        env.pop("DOCKER_HOST", None)
+    return env
+
+
+def collect_containers(rootless_map, warnings):
+    socks = [""]
+    seen = {""}
+    for info in rootless_map.values():
+        sock = info.get("sock", "") if isinstance(info, dict) else ""
+        if sock and sock not in seen:
+            seen.add(sock)
+            socks.append(sock)
+
+    containers = []
+    for sock in socks:
+        env = docker_env(sock)
+        rc, out, err = run_cmd(["docker", "ps", "-aq"], env=env, timeout=8)
+        if rc != 0:
+            if sock or rc != 127:
+                label = sock or "системный Docker"
+                warnings.append(f"Docker ({label}): {err.strip() or f'код {rc}'}")
+            continue
+        ids = [line.strip() for line in out.splitlines() if line.strip()]
+        if not ids:
+            continue
+        rc, out, err = run_cmd(["docker", "inspect", *ids], env=env, timeout=10)
+        if rc != 0:
+            warnings.append(f"docker inspect ({sock or 'системный'}): {err.strip() or f'код {rc}'}")
+            continue
+        try:
+            items = json.loads(out)
+        except json.JSONDecodeError:
+            warnings.append(f"docker inspect ({sock or 'системный'}): не разобран JSON")
+            continue
+        for raw in items:
+            cfg = raw.get("Config") or {}
+            labels = cfg.get("Labels") or {}
+            state = raw.get("State") or {}
+            health = (state.get("Health") or {}).get("Status", "")
+            routers = sorted({
+                m.group(1)
+                for k in labels
+                if (m := ROUTER_LABEL_RE.match(k))
+            })
+            containers.append({
+                "name": str(raw.get("Name", "")).lstrip("/"),
+                "project": labels.get("com.docker.compose.project", ""),
+                "service": labels.get("com.docker.compose.service", ""),
+                "oneoff": labels.get("com.docker.compose.oneoff", "") == "True",
+                "status": state.get("Status", ""),
+                "health": health,
+                "exit_code": state.get("ExitCode", 0),
+                "oom_killed": bool(state.get("OOMKilled", False)),
+                "restart_count": int(raw.get("RestartCount") or 0),
+                "started_at": state.get("StartedAt", ""),
+                "finished_at": state.get("FinishedAt", ""),
+                "routers": routers,
+                "sock": sock,
+            })
+    return containers
+
+
+def parse_traefik_ts(raw_ts):
+    # 24/Oct/2026:08:30:58
+    mon = MONTHS.get(raw_ts[3:6])
+    if not mon:
+        return None
+    try:
+        return datetime(
+            int(raw_ts[7:11]), mon, int(raw_ts[0:2]),
+            int(raw_ts[12:14]), int(raw_ts[15:17]), int(raw_ts[18:20]),
+            tzinfo=timezone.utc,
+        )
+    except ValueError:
+        return None
+
+
+def analyze_traefik(now, since_sec, slow_ms, allowed_routers):
+    files = [
+        p for p in (TRAEFIK_LOGS / "access.log.1", TRAEFIK_LOGS / "access.log")
+        if p.is_file()
+    ]
+    if not files:
+        return {"available": False, "errors_5xx": [], "slow": [], "total_5xx": 0}
+
+    cutoff = now - timedelta(seconds=since_sec)
+    until = now + timedelta(minutes=5)
+    err_counts = Counter()
+    err_last = {}
+    slow_hits = []
+    total_5xx = 0
+    parsed = 0
+    total_lines = 0
+
+    for path in files:
+        try:
+            with path.open("r", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    total_lines += 1
+                    m = TRAEFIK_LINE_RE.match(line.rstrip("\r\n"))
+                    if not m:
+                        continue
+                    ts = parse_traefik_ts(m.group(1))
+                    if ts is None:
+                        continue
+                    parsed += 1
+                    if ts < cutoff or ts > until:
+                        continue
+                    method, raw_path, code_s, router_raw, dur_s = (
+                        m.group(2), m.group(3), m.group(4), m.group(5), m.group(6)
+                    )
+                    router = re.sub(r"@[a-z]+$", "", router_raw)
+                    if allowed_routers is not None and router not in allowed_routers:
+                        continue
+                    code = int(code_s)
+                    dur = int(dur_s)
+                    clean_path = raw_path.split("?", 1)[0][:120]
+                    if code >= 500:
+                        total_5xx += 1
+                        key = (router or "-", code, method, clean_path)
+                        err_counts[key] += 1
+                        prev = err_last.get(key)
+                        if prev is None or ts > prev:
+                            err_last[key] = ts
+                    if slow_ms > 0 and dur >= slow_ms:
+                        slow_hits.append({
+                            "ms": dur,
+                            "router": router or "-",
+                            "code": code,
+                            "method": method,
+                            "path": clean_path,
+                            "time": ts.strftime("%Y-%m-%d %H:%M:%S UTC"),
+                        })
+        except OSError:
+            continue
+
+    top_5xx = [
+        {
+            "router": router,
+            "code": code,
+            "method": method,
+            "path": path,
+            "count": count,
+            "last": err_last[(router, code, method, path)].strftime("%H:%M:%S UTC"),
+        }
+        for (router, code, method, path), count in err_counts.most_common(15)
+    ]
+    slow_hits.sort(key=lambda item: (-item["ms"], item["time"]))
+    return {
+        "available": True,
+        "format_unknown": bool(total_lines and not parsed),
+        "total_5xx": total_5xx,
+        "errors_5xx": top_5xx,
+        "slow": slow_hits[:10],
+    }
+
+
+def collect_project_memory(project_names, rootless_map):
+    result = []
+    for p in project_names:
+        info = rootless_map.get(p) if isinstance(rootless_map, dict) else None
+        user = info.get("user", "") if isinstance(info, dict) else ""
+        if user:
+            cmd = [
+                "systemctl", "--user", "-M", f"{user}@", "show", f"proj-{p}.slice",
+                "-p", "MemoryCurrent", "-p", "MemoryMax", "-p", "ControlGroup",
+            ]
+        else:
+            cmd = [
+                "systemctl", "show", f"proj-{p}.slice",
+                "-p", "MemoryCurrent", "-p", "MemoryMax", "-p", "ControlGroup",
+            ]
+        rc, out, _ = run_cmd(cmd, timeout=5)
+        if rc != 0:
+            continue
+        props = {}
+        for line in out.splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                props[k] = v.strip()
+        cur_s, max_s, cg = props.get("MemoryCurrent", ""), props.get("MemoryMax", ""), props.get("ControlGroup", "")
+        if not (cur_s.isdigit() and max_s.isdigit() and int(max_s) > 0):
+            continue
+        cur, lim = int(cur_s), int(max_s)
+        used = cur
+        if cg:
+            stat_path = CGROUP_ROOT / cg.lstrip("/") / "memory.stat"
+            try:
+                for line in stat_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                    parts = line.split()
+                    if len(parts) == 2 and parts[0] == "inactive_file" and parts[1].isdigit():
+                        used = max(0, cur - int(parts[1]))
+                        break
+            except OSError:
+                pass
+        pct = used * 100 // lim
+        result.append({
+            "project": p,
+            "used_bytes": used,
+            "max_bytes": lim,
+            "percent": pct,
+            "rootless": bool(user),
+        })
+    result.sort(key=lambda item: (-item["percent"], item["project"]))
+    return result
+
+
+def collect_kernel_oom(since_journal):
+    rc, out, _ = run_cmd(
+        ["journalctl", "-k", "--since", since_journal, "-q", "--no-pager"],
+        timeout=5,
+    )
+    if rc != 0 or not out:
+        return []
+    counts = Counter(OOM_KERNEL_RE.findall(out))
+    return [{"process": proc, "count": cnt} for proc, cnt in counts.most_common()]
+
+
+def extract_log_errors(text, max_lines):
+    """Извлекает многострочные трейсбеки (Python/JS/Go) и строки ERROR/CRITICAL/FATAL."""
+    lines = [ANSI_RE.sub("", ln).rstrip() for ln in text.splitlines()]
+    collected = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        ln = lines[i]
+        if TRACEBACK_START_RE.search(ln):
+            block = [ln]
+            i += 1
+            while i < n and len(block) < 25:
+                cur = lines[i]
+                if not cur.strip():
+                    break
+                block.append(cur)
+                i += 1
+                # Строка исключения в Python идёт без начальных пробелов (после File "..." и кода)
+                if len(block) >= 3 and not cur.startswith((" ", "\t", "  File")) and not TRACEBACK_START_RE.search(cur):
+                    break
+            collected.extend(block)
+            continue
+
+        if GO_PANIC_RE.search(ln):
+            block = [ln]
+            i += 1
+            while i < n and len(block) < 15 and (lines[i].startswith(("\t", " ", "goroutine ")) or ".go:" in lines[i]):
+                block.append(lines[i])
+                i += 1
+            collected.extend(block)
+            continue
+
+        if ERROR_LINE_RE.search(ln) and not ACCESS_NOISE_RE.search(ln):
+            block = [ln]
+            i += 1
+            while i < n and len(block) < 12 and JS_STACK_LINE_RE.match(lines[i]):
+                block.append(lines[i])
+                i += 1
+            collected.extend(block)
+            continue
+
+        i += 1
+
+    total = len(collected)
+    return {"total_lines": total, "lines": collected[-max_lines:] if total else []}
+
+
+def collect_container_logs(containers, since_iso, max_lines, target_project, warnings):
+    results = []
+    for c in containers:
+        if c["oneoff"]:
+            continue
+        if target_project:
+            if c["project"] != target_project:
+                continue
+        else:
+            if not c["project"] and c["name"] != "traefik-traefik-1":
+                continue
+        env = docker_env(c["sock"])
+        rc, out, err = run_cmd(
+            ["docker", "logs", "--since", since_iso, "--tail", "2000", c["name"]],
+            env=env,
+            timeout=8,
+        )
+        if rc != 0:
+            warnings.append(f"docker logs {c['name']}: {err.strip() or f'код {rc}'}")
+            continue
+        combined = out + ("\n" + err if err else "")
+        extracted = extract_log_errors(combined, max_lines)
+        if extracted["total_lines"] > 0:
+            results.append({
+                "container": c["name"],
+                "project": c["project"] or "infra",
+                "status": c["status"],
+                "total_lines": extracted["total_lines"],
+                "lines": extracted["lines"],
+            })
+    return results
+
+
+def collect_postgres(target_project, warnings):
+    if not shutil.which("psql"):
+        return {"available": False}
+
+    def pg_query(sql):
+        rc, out, err = run_cmd(
+            ["runuser", "-u", "postgres", "--", "psql", "-X", "-q", "-tA", "-F", "\t", "-d", "postgres", "-c", sql],
+            timeout=8,
+        )
+        if rc != 0:
+            warnings.append(f"Postgres: {err.strip() or f'код {rc}'}")
+            return None
+        return [line.split("\t") for line in out.splitlines() if line.strip()]
+
+    conn_rows = pg_query("""
+        SELECT r.rolname, count(a.pid)::int, r.rolconnlimit
+        FROM pg_roles r LEFT JOIN pg_stat_activity a ON a.usename = r.rolname
+        WHERE r.rolcanlogin
+        GROUP BY r.rolname, r.rolconnlimit
+        ORDER BY 2 DESC, 1;
+    """)
+    if conn_rows is None:
+        return {"available": False}
+
+    total_rows = pg_query("SELECT count(*)::int, current_setting('max_connections')::int FROM pg_stat_activity;")
+    idle_rows = pg_query("""
+        SELECT coalesce(usename, '?'), coalesce(datname, '?'),
+               extract(epoch FROM now() - xact_start)::int,
+               left(regexp_replace(coalesce(query, ''), '\\s+', ' ', 'g'), 100)
+        FROM pg_stat_activity
+        WHERE state LIKE 'idle in transaction%'
+          AND xact_start IS NOT NULL
+          AND now() - xact_start >= interval '1 minute'
+        ORDER BY 3 DESC
+        LIMIT 10;
+    """) or []
+    active_rows = pg_query("""
+        SELECT coalesce(usename, '?'), coalesce(datname, '?'),
+               extract(epoch FROM now() - query_start)::int,
+               left(regexp_replace(coalesce(query, ''), '\\s+', ' ', 'g'), 100)
+        FROM pg_stat_activity
+        WHERE state = 'active'
+          AND pid <> pg_backend_pid()
+          AND query_start IS NOT NULL
+          AND now() - query_start >= interval '5 seconds'
+        ORDER BY 3 DESC
+        LIMIT 10;
+    """) or []
+
+    conns = []
+    for row in conn_rows:
+        if len(row) < 3:
+            continue
+        role, used, lim = row[0], int(row[1]), int(row[2])
+        if target_project and role != target_project:
+            continue
+        if not target_project and used == 0 and lim < 0:
+            continue
+        pct = (used * 100 // lim) if lim > 0 else None
+        conns.append({"role": role, "used": used, "limit": lim, "percent": pct})
+
+    total = None
+    if total_rows and len(total_rows[0]) >= 2:
+        t_used, t_max = int(total_rows[0][0]), int(total_rows[0][1])
+        total = {"used": t_used, "max": t_max, "percent": t_used * 100 // t_max if t_max > 0 else 0}
+
+    def filter_tx(rows):
+        out = []
+        for row in rows:
+            if len(row) < 4:
+                continue
+            if target_project and row[0] != target_project and row[1] != target_project:
+                continue
+            out.append({"user": row[0], "db": row[1], "seconds": int(row[2]), "query": row[3]})
+        return out
+
+    return {
+        "available": True,
+        "total_connections": total,
+        "connections": conns,
+        "idle_in_transaction": filter_tx(idle_rows),
+        "long_active": filter_tx(active_rows),
+    }
+
+
+def render_text(report):
+    header = f"== Ошибки и диагностика · за {report['since']}"
+    if report["project"]:
+        header += f" · проект {report['project']}"
+    print(header)
+
+    if report["warnings"]:
+        print("\nПредупреждения сбора:")
+        for w in report["warnings"]:
+            print(f"  ! {w}")
+
+    # 1. Traefik
+    tr = report["traefik"]
+    print(f"\n== Traefik: ответы 5xx (всего: {tr['total_5xx']})")
+    if not tr["available"]:
+        print(f"  журнал не найден ({TRAEFIK_LOGS}/access.log)")
+    elif tr.get("format_unknown"):
+        print(f"  журнал не разобран (сменился формат Traefik?) — sudo tail {TRAEFIK_LOGS}/access.log")
+    elif not tr["errors_5xx"]:
+        print("  нет")
+    else:
+        for item in tr["errors_5xx"]:
+            print(f"  {item['count']:>4}x  {item['code']}  {item['router']}  {item['method']} {item['path']}  (посл. {item['last']})")
+
+    if report["slow_ms"] > 0:
+        print(f"\n== Traefik: медленные запросы (>= {report['slow_ms']} мс)")
+        if not tr["available"]:
+            print("  журнал не найден")
+        elif not tr["slow"]:
+            print("  нет")
+        else:
+            for item in tr["slow"]:
+                print(f"  {item['ms']:>6} мс  {item['code']}  {item['router']}  {item['method']} {item['path']}  ({item['time']})")
+
+    # 2. Память проектов и проблемные контейнеры
+    print("\n== Память проектов (slice) и проблемные контейнеры")
+    if report["project_memory"]:
+        for m in report["project_memory"]:
+            mark = " [!]" if m["percent"] >= 85 else ""
+            print(f"  {m['project']:<22} {fmt_bytes(m['used_bytes'])} из {fmt_bytes(m['max_bytes'])} ({m['percent']}%){mark}")
+    else:
+        print("  данных по slice нет")
+
+    if report["problem_containers"]:
+        print("  Проблемные контейнеры:")
+        for c in report["problem_containers"]:
+            flags = [c["status"]]
+            if c["health"] and c["health"] != "healthy":
+                flags.append(c["health"])
+            if c["oom_killed"]:
+                flags.append("OOMKilled")
+            if c["restart_count"] > 0:
+                flags.append(f"рестартов: {c['restart_count']}")
+            if c["status"] == "exited" and c["exit_code"] != 0:
+                flags.append(f"exit {c['exit_code']}")
+            print(f"    - {c['name']} ({', '.join(flags)})")
+    else:
+        print("  Проблемных контейнеров нет")
+
+    if report["kernel_oom"]:
+        oom_s = ", ".join(f"{o['process']} ×{o['count']}" for o in report["kernel_oom"])
+        print(f"  OOM-убийства ядра: {oom_s}")
+
+    # 3. Логи контейнеров
+    print("\n== Ошибки в логах контейнеров (Traceback / ERROR / CRITICAL)")
+    if not report["container_logs"]:
+        hint = f"sudo project-compose {report['project']} logs --tail 100" if report["project"] else "sudo project-compose <проект> logs --tail 100"
+        print(f"  явных ошибок не найдено (полные логи: {hint})")
+    else:
+        for entry in report["container_logs"]:
+            shown = len(entry["lines"])
+            total = entry["total_lines"]
+            suffix = f" (показаны последние {shown} из {total} строк)" if total > shown else f" ({total} строк)"
+            print(f"\n--- {entry['container']} [{entry['project']}, {entry['status']}]{suffix} ---")
+            for ln in entry["lines"]:
+                print(f"  {ln}")
+
+    # 4. PostgreSQL
+    pg = report["postgres"]
+    print("\n== PostgreSQL")
+    if not pg.get("available"):
+        print("  недоступен или не установлен")
+    else:
+        tot = pg.get("total_connections")
+        if tot:
+            print(f"  Всего подключений: {tot['used']} из {tot['max']} ({tot['percent']}%)")
+        if pg["connections"]:
+            for c in pg["connections"]:
+                if c["limit"] > 0:
+                    mark = " [!]" if c["percent"] >= 80 else ""
+                    print(f"  роль {c['role']:<18} {c['used']}/{c['limit']} ({c['percent']}%){mark}")
+                else:
+                    print(f"  роль {c['role']:<18} {c['used']} (без лимита)")
+        if pg["idle_in_transaction"]:
+            print("  Зависшие idle in transaction (>= 1 мин):")
+            for t in pg["idle_in_transaction"]:
+                print(f"    - {t['user']}/{t['db']} ({t['seconds']} с): {t['query']}")
+        else:
+            print("  Зависших idle in transaction нет")
+        if pg["long_active"]:
+            print("  Долгие активные запросы (>= 5 с):")
+            for t in pg["long_active"]:
+                print(f"    - {t['user']}/{t['db']} ({t['seconds']} с): {t['query']}")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="infra errors",
+        description="Локальная диагностика ошибок сервера и проектов (только чтение).",
+    )
+    parser.add_argument("project", nargs="?", help="Имя проекта (по умолчанию — весь сервер)")
+    parser.add_argument("--since", default="1h", help="Окно времени: 10m, 1h, 24h, 7d (по умолчанию 1h)")
+    parser.add_argument("--slow", type=int, default=2000, help="Порог медленных запросов Traefik в мс (по умолчанию 2000; 0 — скрыть)")
+    parser.add_argument("--lines", type=int, default=30, help="Максимум строк ошибок на контейнер (1..500, по умолчанию 30)")
+    parser.add_argument("--json", action="store_true", help="Вывести отчёт в JSON")
+    args = parser.parse_args(argv)
+
+    try:
+        since_sec = parse_since(args.since)
+    except ValueError as exc:
+        print(f"infra errors: неверный --since «{args.since}»: {exc}", file=sys.stderr)
+        return 2
+    if args.slow < 0:
+        print("infra errors: --slow должен быть >= 0", file=sys.stderr)
+        return 2
+    if not (1 <= args.lines <= 500):
+        print("infra errors: --lines должен быть от 1 до 500", file=sys.stderr)
+        return 2
+
+    projects_list = load_json(PROJECTS_JSON, [])
+    known_projects = [p["name"] for p in projects_list if isinstance(p, dict) and "name" in p]
+    if args.project:
+        if not PROJECT_RE.match(args.project):
+            print(f"infra errors: недопустимое имя проекта «{args.project}»", file=sys.stderr)
+            return 2
+        if known_projects and args.project not in known_projects:
+            print(f"infra errors: проект «{args.project}» не найден (есть: {', '.join(known_projects)})", file=sys.stderr)
+            return 2
+
+    rootless_map = load_json(ROOTLESS_MAP, {})
+    warnings = []
+    now = utc_now()
+    since_dt = now - timedelta(seconds=since_sec)
+    since_iso = since_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    since_journal = since_dt.strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    containers = collect_containers(rootless_map, warnings)
+    target_projects = [args.project] if args.project else known_projects
+
+    if args.project:
+        allowed_routers = {r for c in containers if c["project"] == args.project for r in c["routers"]}
+    else:
+        allowed_routers = None
+
+    problem_containers = [
+        c for c in containers
+        if not c["oneoff"]
+        and (not args.project or c["project"] == args.project)
+        and (
+            c["status"] != "running"
+            or (c["health"] and c["health"] != "healthy")
+            or c["oom_killed"]
+            or c["restart_count"] > 0
+        )
+    ]
+
+    report = {
+        "since": args.since,
+        "slow_ms": args.slow,
+        "project": args.project,
+        "warnings": warnings,
+        "traefik": analyze_traefik(now, since_sec, args.slow, allowed_routers),
+        "project_memory": collect_project_memory(target_projects, rootless_map),
+        "problem_containers": problem_containers,
+        "kernel_oom": collect_kernel_oom(since_journal),
+        "container_logs": collect_container_logs(containers, since_iso, args.lines, args.project, warnings),
+        "postgres": collect_postgres(args.project, warnings),
+    }
+
+    if args.json:
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+    else:
+        render_text(report)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

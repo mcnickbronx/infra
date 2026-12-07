@@ -72,9 +72,14 @@ projects:
                                   #   docker_users; вход в реестр — в secrets.yml (ADMIN.md)
     # image: ghcr.io/<владелец>/shop   # репозиторий образа, без тега: автовыкладка и to тянут только его, чужой образ
                                   #   из .env — отказ. Проекту без root с автовыкладкой — задайте (README, «Проекты без root»)
-    # backup_hourly: db            # частые снимки, сразу в S3 (ночные — как у всех): db — только база,
-                                  #   all — база и папки проекта (media и т.п.), как ночной снимок
-    # backup_every: 15            # как часто, минут: 1, 5, 15, 30 или 60 (по умолчанию 60 — в :05)
+    # backup:                     # частые снимки (сразу в S3), исключения и глубина хранения (ночные — как у всех)
+    #   db_every: 15              # как часто снимать базу, минут: 1, 5, 15, 30 или 60 (требует db: postgres)
+    #   files_every: 60           # как часто снимать папки и тома (media и т.п.), минут: 1, 5, 15, 30 или 60
+    #   exclude:                  # маски исключений restic (дополняют серверный backup_default_exclude)
+    #     - "*.tmp"
+    #     - "web/cache/**"
+    #   keep_recent: "24h"        # сколько держать ВСЕ частые снимки локально ("" — прореживать ночью до 1 в час)
+    # Прежние ключи backup_hourly (db | all) и backup_every тоже работают, но не смешиваются с блоком backup:
 
     # экспериментально (README, «Проекты без root»)
     # rootless: true              # свой пользователь shop-run и свой Docker без root, ~120 МБ памяти; rootless: back —
@@ -90,14 +95,20 @@ projects:
     devs: [olga]
 
 # ---------- По желанию ----------
-# --- Копия бэкапов в S3 (README, «Бэкапы»)
+# --- Копия бэкапов в S3 и общие настройки бэкапа (README, «Бэкапы»)
 # Ключи — s3_access_key и s3_secret_key в secrets.yml
 # restic_s3_repository_base: "s3:https://s3.example.org/my-bucket"
+# backup_keep_recent: "24h"       # сколько держать ВСЕ частые снимки локально ("<число>h"/"<число>d" или "")
+# backup_default_exclude: ["*.tmp", "*.log", "__pycache__"]  # общие маски исключений restic для всех проектов
 
 # --- Уведомления (ADMIN.md, «Уведомления в Telegram»)
 # В Telegram: бот, чат и прокси — в secrets.yml. Пороги и время сводки — умолчания движка, свои — так:
 # disk_alert_percent: 80        # диск заполнен (с backup_disk_stop_percent: 90 — «КРИТИЧНО»)
 # memory_alert_percent: 10      # свободной памяти меньше
+# project_memory_alert_percent: 85 # проект занял % своего лимита памяти (0 — выключить)
+# site_5xx_alert_count: 10      # ответов 5xx по одному роутеру за 10 минут (0 — выключить)
+# pg_conn_alert_percent: 80     # подключения Postgres от лимита роли или сервера, % (0 — выключить)
+# pg_idle_tx_alert_minutes: 5   # транзакция idle in transaction дольше N минут (0 — выключить)
 # notify_summary_time: "09:00"  # утренняя сводка: всё в порядке или проблемы
 # Вдобавок — пинг своего healthchecks (уходит в v3.0.0; настройка Telegram — в ADMIN.md):
 # backup_healthcheck_url: "https://hc.example.org/ping/..."

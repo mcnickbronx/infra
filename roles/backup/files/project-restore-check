@@ -169,7 +169,8 @@ class Check:
                                    acceptable=(0, 10))
             if rc == 0:
                 for item in json.loads(text):
-                    if "project:" + self.name in item.get("tags", []):
+                    tags = item.get("tags", [])
+                    if "project:" + self.name in tags and "files-only" not in tags:
                         stamp = timestamp(item["time"])
                         candidates.append((stamp, folder, item))
         require(candidates, "Снимок проекта в двух S3-периодах не найден")

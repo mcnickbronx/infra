@@ -465,6 +465,17 @@ class RestoreCheckSQL(unittest.TestCase):
         self.execute()
         self.assertEqual(self.calls("dump")[0]["args"][-1], "/var/backups/db/shop/shop.pgdump")
 
+    def test_files_only_snapshot_ignored_even_when_newer(self):
+        newer_files = dict(
+            id="f" * 64,
+            time=datetime.fromtimestamp(time.time() - 60, timezone.utc).isoformat(),
+            tags=["project:shop", "files-only"],
+            paths=["/srv/projects/shop"],
+        )
+        self.config["periods"][self.current] = [self.snapshot, newer_files]
+        result = self.execute()
+        self.assertEqual(result["snapshot"], self.snapshot["id"])
+
     def test_space_and_metadata_failures_before_download(self):
         self.config["no-space"] = True; self.execute(1)
         self.assertEqual(self.calls("create-role"), [])

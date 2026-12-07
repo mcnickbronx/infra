@@ -1,0 +1,6 @@
+expect_error: "exclude (список непустых масок"
+projects:
+  site:
+    net: 5
+    backup: {exclude: ["   "]}
+    devs: [ivan]

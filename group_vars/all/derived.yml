@@ -26,16 +26,65 @@ access_host: >-
   {{ access_link_host if access_link_host else
      (ansible_facts['default_ipv4']['address'] | default('127.0.0.1') | replace('.', '-')) ~ '.sslip.io' }}
 
-# Проекты с частыми снимками (backup_hourly: db | all, как часто — backup_every)
-hourly_backup_projects: >-
-  {{ projects | dict2items | selectattr('value.backup_hourly', 'defined') | selectattr('value.backup_hourly')
-     | map(attribute='key') | list }}
+# Нормализованные настройки бэкапа проектов:
+# {проект: {db_every: int|null, files_every: int|null, exclude: [...], keep_recent: str}}.
+# Поддерживает новый блок backup: и прежние backup_hourly / backup_every.
+project_backup_config: >-
+  {%- set cfg = {} -%}
+  {%- set def_excl = backup_default_exclude if (backup_default_exclude is sequence
+                     and backup_default_exclude is not string and backup_default_exclude is not mapping) else [] -%}
+  {%- set def_keep = backup_keep_recent | string if (backup_keep_recent is defined and backup_keep_recent is string) else '' -%}
+  {%- for name, p in projects.items() -%}
+  {%-   set b = p.backup if (p.backup is defined and p.backup is mapping) else none -%}
+  {%-   if b is not none -%}
+  {%-     set db_every = (b.db_every | int) if (b.db_every is defined and b.db_every is not none
+                         and (b.db_every | string) is match('^[0-9]+$')) else none -%}
+  {%-     set files_every = (b.files_every | int) if (b.files_every is defined and b.files_every is not none
+                            and (b.files_every | string) is match('^[0-9]+$')) else none -%}
+  {%-     set p_excl = b.exclude if (b.exclude is defined and b.exclude is sequence
+                       and b.exclude is not string and b.exclude is not mapping) else [] -%}
+  {%-     set excl = (def_excl + p_excl) | select('string') | unique | list -%}
+  {%-     set keep_recent = (b.keep_recent | string) if (b.keep_recent is defined and b.keep_recent is string) else def_keep -%}
+  {%-   elif p.backup_hourly is defined and p.backup_hourly -%}
+  {%-     set ev = (p.backup_every | default(60) | int) if ((p.backup_every | default(60) | string) is match('^[0-9]+$')) else 60 -%}
+  {%-     set db_every = ev if (p.backup_hourly == 'db' or (p.backup_hourly == 'all' and p.db is defined)) else none -%}
+  {%-     set files_every = ev if p.backup_hourly == 'all' else none -%}
+  {%-     set excl = def_excl | select('string') | unique | list -%}
+  {%-     set keep_recent = def_keep -%}
+  {%-   else -%}
+  {%-     set db_every = none -%}
+  {%-     set files_every = none -%}
+  {%-     set excl = def_excl | select('string') | unique | list -%}
+  {%-     set keep_recent = def_keep -%}
+  {%-   endif -%}
+  {%-   set _ = cfg.update({name: {
+          'db_every': db_every,
+          'files_every': files_every,
+          'exclude': excl,
+          'keep_recent': keep_recent
+        }}) -%}
+  {%- endfor -%}
+  {{ cfg }}
 
-# Шаг таймера частых снимков, минут: самый частый backup_every (1, 5, 15, 30 или 60 — каждое
-# делит следующее, поэтому шаг делит и остальные). Нет таких проектов — 60
+# Проекты с частыми снимками (backup.db_every / backup.files_every или прежние backup_hourly)
+hourly_backup_projects: >-
+  {%- set items = [] -%}
+  {%- for name, c in project_backup_config.items() -%}
+  {%-   if c.db_every is not none or c.files_every is not none -%}
+  {%-     set _ = items.append(name) -%}
+  {%-   endif -%}
+  {%- endfor -%}
+  {{ items }}
+
+# Шаг таймера частых снимков, минут: самый частый db_every / files_every (1, 5, 15, 30 или 60 —
+# каждое делит следующее, поэтому шаг делит и остальные). Нет таких проектов — 60
 backup_hourly_step: >-
-  {{ projects.values() | selectattr('backup_hourly', 'defined') | selectattr('backup_hourly')
-     | map(attribute='backup_every', default=60) | map('int') | min | default(60, true) }}
+  {%- set steps = [] -%}
+  {%- for c in project_backup_config.values() -%}
+  {%-   if c.db_every is not none %}{% set _ = steps.append(c.db_every | int) %}{% endif -%}
+  {%-   if c.files_every is not none %}{% set _ = steps.append(c.files_every | int) %}{% endif -%}
+  {%- endfor -%}
+  {{ (steps | min) if (steps | length > 0) else 60 }}
 
 # Проекты с базой (db: postgres). У каждого один пользователь базы: имя = имя проекта,
 # он владелец базы.

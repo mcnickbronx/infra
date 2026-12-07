@@ -90,6 +90,28 @@ class BackupStatus(unittest.TestCase):
         os.utime(marker, (timestamp, timestamp))
         self.assert_status("2026-11-23 03:12 — готово", "последний 2026-11-23 03:15")
 
+    def test_split_schedule_formats(self):
+        self.write(
+            "etc/restic/projects.json",
+            '['
+            '{"name": "shop", "db": "postgres", "db_every": 60, "files_every": 60},'
+            '{"name": "crm", "db": "postgres", "db_every": 5, "files_every": null},'
+            '{"name": "lab", "db": "postgres", "db_every": 15, "files_every": 60},'
+            '{"name": "blog", "db": null, "db_every": null, "files_every": 30}'
+            ']\n',
+        )
+        run = self.status("s3:https://example.com/backups")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        expected = (
+            "Частые снимки ("
+            "shop — база и файлы, каждые 60 мин; "
+            "crm — база, каждые 5 мин; "
+            "lab — база каждые 15 мин, файлы каждые 60 мин; "
+            "blog — файлы, каждые 30 мин"
+            "): ещё не было. S3 указан в server.yml"
+        )
+        self.assertIn(expected, run.stdout.splitlines())
+
     def mark_update_reminder(self, day):
         marker = self.write("var/lib/update-last-run", "")
         timestamp = datetime.datetime(2026, 11, day, 7, tzinfo=datetime.timezone.utc).timestamp()

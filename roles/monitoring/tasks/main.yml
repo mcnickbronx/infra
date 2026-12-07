@@ -12,6 +12,12 @@
     dest: /usr/local/sbin/infra-notify
     mode: "0755"
 
+- name: Локальная диагностика ошибок (infra-errors)
+  ansible.builtin.copy:
+    src: infra-errors
+    dest: /usr/local/sbin/infra-errors
+    mode: "0755"
+
 # О чём уже сообщили — чтобы не повторять каждые 10 минут
 - name: Папка состояния health-check
   ansible.builtin.file:

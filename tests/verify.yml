@@ -540,3 +540,18 @@
           - shown | sort == projects.keys() | sort
         fail_msg: "{{ status.stdout_lines }}"
         quiet: true
+
+    - name: infra errors --since 10m --json выполняется без ошибок
+      ansible.builtin.command: /usr/local/sbin/infra errors --since 10m --json
+      register: infra_errors_out
+      changed_when: false
+
+    - name: infra errors возвращает валидный JSON со всеми разделами
+      vars:
+        parsed: "{{ infra_errors_out.stdout | from_json }}"
+      ansible.builtin.assert:
+        that:
+          - parsed is mapping
+          - "'traefik' in parsed and 'project_memory' in parsed and 'container_logs' in parsed and 'postgres' in parsed"
+        fail_msg: "{{ infra_errors_out.stdout[:300] }}"
+        quiet: true

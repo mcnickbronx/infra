@@ -41,12 +41,23 @@ docker_users: []    # кто запускает контейнеры (групп
 # например "s3:https://storage.yandexcloud.net/my-backups". Ключи — s3_access_key и
 # s3_secret_key в /etc/infra/secrets.yml
 restic_s3_repository_base: ""
+# Сколько держать ВСЕ частые снимки локально без прореживания (формат restic --keep-within:
+# "<число>h" или "<число>d", например "24h", или "" — сразу прореживать ночью до одного в час).
+# Переопределяется у проекта в backup.keep_recent. В S3 сервер ничего не удаляет.
+backup_keep_recent: "24h"
+# Исключения файлов и папок для restic (--exclude-file) для всех проектов сервера.
+# Дополняются списком backup.exclude конкретного проекта (server.yml.example).
+backup_default_exclude: []
 
 # --- Уведомления ---
 # В Telegram: бот, чат и прокси в /etc/infra/secrets.yml (ADMIN.md, «Уведомления»)
 disk_alert_percent: 80          # уведомление: диск заполнен на столько процентов
 backup_disk_stop_percent: 90    # ночной бэкап не пишет локальный снимок, чтобы не заполнить диск; «КРИТИЧНО»
 memory_alert_percent: 10        # уведомление: свободной памяти меньше стольких процентов
+project_memory_alert_percent: 85 # уведомление: проект занял столько процентов своего лимита памяти (0 — выключить)
+site_5xx_alert_count: 10        # уведомление: столько ответов 5xx по одному роутеру за 10 минут (0 — выключить)
+pg_conn_alert_percent: 80       # уведомление: подключения Postgres (роли проекта или всего) достигли порога (0 — выключить)
+pg_idle_tx_alert_minutes: 5     # уведомление: транзакция idle in transaction дольше стольких минут (0 — выключить)
 notify_summary_time: "09:00"    # утренняя сводка в Telegram: всё в порядке или проблемы
 # Вдобавок, по желанию — пинг healthchecks (свой экземпляр: облачный не принимает российские IP).
 # Пусто — без пинга

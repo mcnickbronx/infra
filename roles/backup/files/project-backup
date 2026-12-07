@@ -1,17 +1,29 @@
 #!/usr/bin/env bash
 # Управляется Ansible.
-# Бэкап ОДНОГО проекта в restic: дампы его баз + его папки + его volumes.
+# Бэкап ОДНОГО проекта в restic: дамп его базы + его папки + его volumes.
 # Снимок помечается тегом project:<имя>, поэтому его можно восстановить отдельно.
-# Использование: project-backup [--db-only] <имя> [файл с настройками restic]
-#   --db-only — только дамп базы (частые снимки, backup_hourly: db). У такого снимка ещё тег
-#               db-only: project-restore без номера снимка его не выбирает (в нём нет папок проекта)
+# Использование: project-backup [--db-only | --files-only] <имя> [файл с настройками restic]
+#   --db-only    — только дамп базы (теги project:<имя> и db-only).
+#   --files-only — только папки и тома без дампа базы (теги project:<имя> и files-only).
+#   Частичные снимки project-restore без --snapshot не выбирает.
 set -Eeuo pipefail
 
-DB_ONLY=""
-[ "${1:-}" != --db-only ] || { DB_ONLY=1; shift; }
-NAME=${1:?Использование: project-backup [--db-only] <имя> [env-файл]}
+MODE=full
+case ${1:-} in
+  --db-only) MODE=db; shift ;;
+  --files-only) MODE=files; shift ;;
+esac
+NAME=${1:?Использование: project-backup [--db-only | --files-only] <имя> [env-файл]}
 ENV_FILE=${2:-/etc/restic/env}
 LIST=/etc/restic/projects.json
+
+TMP_EXCL=""
+TMP_DUMP=""
+cleanup() {
+  [ -z "$TMP_EXCL" ] || rm -f "$TMP_EXCL"
+  [ -z "$TMP_DUMP" ] || rm -f "$TMP_DUMP" "$TMP_DUMP.new"
+}
+trap cleanup EXIT
 
 set -a; source "$ENV_FILE"; set +a
 
@@ -19,25 +31,50 @@ ITEM=$(jq -e --arg n "$NAME" '.[] | select(.name == $n)' "$LIST") || {
   echo "Проект '$NAME' не описан на этом сервере" >&2; exit 1; }
 
 DUMPS=/var/backups/db/$NAME
-install -d -m 0700 "$DUMPS"
+DB_TYPE=$(jq -r '.db // ""' <<<"$ITEM")
 
 # --- дамп базы проекта (имя базы = имя проекта)
-if [ "$(jq -r '.db' <<<"$ITEM")" = postgres ]; then
-  echo "pg_dump $NAME"
-  # пишет root: папка дампов закрыта (0700), у postgres туда доступа нет
-  runuser -u postgres -- pg_dump -Fc "$NAME" > "$DUMPS/$NAME.pgdump"
+# -Fc -Z 0: несжатый custom-формат — restic дедуплицирует неизменённые блоки и сам сжимает
+# их zstd (внутри gzip-дампа дедупликация почти не работает). После бэкапа временный файл
+# удаляется в cleanup, чтобы не держать на диске несжатую копию базы между снимками.
+if [ "$MODE" != files ]; then
+  install -d -m 0700 "$DUMPS"
+  if [ "$DB_TYPE" = postgres ]; then
+    echo "pg_dump $NAME"
+    TMP_DUMP="$DUMPS/$NAME.pgdump"
+    rm -f "$TMP_DUMP.new"
+    # пишет root: папка дампов закрыта (0700), у postgres туда доступа нет
+    runuser -u postgres -- pg_dump -Fc -Z 0 "$NAME" > "$TMP_DUMP.new"
+    mv "$TMP_DUMP.new" "$TMP_DUMP"
+  fi
 fi
 
-if [ -n "$DB_ONLY" ]; then
-  [ -s "$DUMPS/$NAME.pgdump" ] || { echo "У проекта $NAME нет базы — снимок только базы не из чего делать" >&2; exit 1; }
+if [ "$MODE" = db ]; then
+  [ -n "$TMP_DUMP" ] && [ -s "$TMP_DUMP" ] || { echo "У проекта $NAME нет базы — снимок только базы не из чего делать" >&2; exit 1; }
   restic cat config >/dev/null 2>&1 || restic init
   restic backup --tag "project:$NAME" --tag db-only "$DUMPS"
   echo "Готово: снимок базы, теги project:$NAME и db-only"
   exit 0
 fi
 
-# --- папка проекта, дампы и его docker volumes
-PATHS=("/srv/projects/$NAME" "$DUMPS")
+# --- папка проекта, дампы (в полном снимке) и его docker volumes
+if [ "$MODE" = files ]; then
+  PATHS=("/srv/projects/$NAME")
+  TAGS=(--tag "project:$NAME" --tag files-only)
+else
+  PATHS=("/srv/projects/$NAME" "$DUMPS")
+  TAGS=(--tag "project:$NAME")
+fi
+
+# Исключения проекта (маски restic из server.yml: backup_default_exclude + backup.exclude)
+EXCL_ARGS=()
+EXCL_LINES=$(jq -r '(.exclude // [])[]' <<<"$ITEM")
+if [ -n "$EXCL_LINES" ]; then
+  TMP_EXCL=$(mktemp)
+  printf '%s\n' "$EXCL_LINES" > "$TMP_EXCL"
+  EXCL_ARGS=(--exclude-file "$TMP_EXCL")
+fi
+
 # тома по метке compose, а не по префиксу имени: у shop и shop_old префиксы совпадают
 # путь берётся у Docker: с userns-remap тома лежат в /var/lib/docker/<uid>.<gid>/volumes
 # Восстановление принимает только тома <проект>_<ключ> (защита от rsync --delete по
@@ -58,12 +95,20 @@ for v in $(docker volume ls -q --filter "label=com.docker.compose.project=$NAME"
 done
 
 restic cat config >/dev/null 2>&1 || restic init
-restic backup --tag "project:$NAME" "${PATHS[@]}"
+if [ "${#EXCL_ARGS[@]}" -gt 0 ]; then
+  restic backup "${TAGS[@]}" "${EXCL_ARGS[@]}" "${PATHS[@]}"
+else
+  restic backup "${TAGS[@]}" "${PATHS[@]}"
+fi
 if [ ${#SKIPPED[@]} -gt 0 ]; then
   echo "!!! $NAME: тома не в бэкапе — у них свой name:, восстановление их не примет: ${SKIPPED[*]}." \
        "Уберите name: у тома в compose.yml (том станет ${NAME}_<ключ>) и перенесите данные" >&2
   exit 2
 fi
-echo "Готово: снимок с тегом project:$NAME"
+if [ "$MODE" = files ]; then
+  echo "Готово: снимок файлов, теги project:$NAME и files-only"
+else
+  echo "Готово: снимок с тегом project:$NAME"
+fi
 # Ночной бэкап пишет в журнал событий сам, итогом; здесь — только запуск вручную (через sudo)
 [ -z "${SUDO_USER:-}" ] || infra-log "снимок проекта $NAME (вручную): готово"

@@ -106,12 +106,12 @@ unset DOCKER_HOST
 
 # --- какой снимок и какие пути в нём сохранены
 # Снимки проекта, подходящие под SNAPSHOT, из них самый свежий: первая строка — его id, вторая —
-# время, дальше — сохранённые пути. latest — последний ПОЛНЫЙ снимок: снимки только базы (тег
-# db-only, backup_hourly: db) без номера не выбираются — на новом сервере такой принёс бы базу
-# без файлов проекта. С номером (id, полным или коротким) — любой снимок проекта; снимок только
-# базы восстанавливает только базу, папки проекта не трогает.
+# время, дальше — сохранённые пути. latest — последний ПОЛНЫЙ снимок: частичные снимки (теги
+# db-only и files-only) без номера не выбираются — на новом сервере такой принёс бы только часть
+# проекта. С номером (id, полным или коротким) — любой снимок проекта: db-only восстанавливает
+# только базу, files-only — только файлы и тома (базу не трогает).
 mapfile -t SNAP < <(restic snapshots --json --tag "project:$NAME" | jq -r --arg want "$SNAPSHOT" '
-  [(. // [])[] | select(($want == "latest" and ((.tags // []) | any(. == "db-only") | not))
+  [(. // [])[] | select(($want == "latest" and ((.tags // []) | any(. == "db-only" or . == "files-only") | not))
                         or (.id | startswith($want)) or .short_id == $want)]
   | sort_by(.time) | last // empty
   | .id, .time, .paths[]')
@@ -120,12 +120,22 @@ SNAP_ID=${SNAP[0]}
 SNAP_TIME=${SNAP[1]}
 PATHS=("${SNAP[@]:2}")
 if [ "$SNAPSHOT" = latest ]; then
-  NEWER=$(restic snapshots --json --tag "project:$NAME,db-only" | jq -r --arg t "$SNAP_TIME" '
+  NEWER_DB=$(restic snapshots --json --tag "project:$NAME,db-only" | jq -r --arg t "$SNAP_TIME" '
     [(. // [])[] | select(.time > $t)] | sort_by(.time) | last // empty | "\(.short_id) от \(.time[0:16] | sub("T"; " "))"')
-  [ -z "$NEWER" ] || echo "Есть снимок только базы новее: $NEWER. Только базу из него: project-restore $NAME $ENV_FILE <id>"
+  [ -z "$NEWER_DB" ] || echo "Есть снимок только базы новее: $NEWER_DB. Только базу из него: project-restore $NAME $ENV_FILE <id>"
+  NEWER_FILES=$(restic snapshots --json --tag "project:$NAME,files-only" | jq -r --arg t "$SNAP_TIME" '
+    [(. // [])[] | select(.time > $t)] | sort_by(.time) | last // empty | "\(.short_id) от \(.time[0:16] | sub("T"; " "))"')
+  [ -z "$NEWER_FILES" ] || echo "Есть снимок только файлов новее: $NEWER_FILES. Только файлы из него: project-restore $NAME $ENV_FILE <id>"
 fi
+HAS_DB_PATH=0
 case " ${PATHS[*]} " in
-  *" /srv/projects/$NAME "*) ;;
+  *" /var/backups/db/$NAME "*) HAS_DB_PATH=1 ;;
+esac
+case " ${PATHS[*]} " in
+  *" /srv/projects/$NAME "*)
+    if [ "$HAS_DB_PATH" = 0 ] && [ "$(jq -r '.db // ""' <<<"$ITEM")" = postgres ]; then
+      echo "Снимок ${SNAP_ID:0:8} — только файлы: база проекта не меняется"
+    fi ;;
   *) echo "Снимок ${SNAP_ID:0:8} — только база: папки проекта не меняются" ;;
 esac
 
@@ -188,7 +198,7 @@ for p in "${PATHS[@]}"; do
 done
 
 DUMPS=/var/backups/db/$NAME
-if [ "$(jq -r '.db' <<<"$ITEM")" = postgres ]; then
+if [ "$HAS_DB_PATH" = 1 ] && [ "$(jq -r '.db' <<<"$ITEM")" = postgres ]; then
   f="$DUMPS/$NAME.pgdump"
   [ -f "$f" ] || { echo "нет дампа $f" >&2; exit 1; }
   # Содержимое базы восстанавливает роль проекта (--role), а не суперпользователь:
