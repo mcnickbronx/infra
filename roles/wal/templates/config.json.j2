@@ -1,0 +1,10 @@
+{{ {
+  'postgres_version': postgres_version | int,
+  's3_endpoint': pg_wal_s3_endpoint,
+  's3_bucket': pg_wal_s3_bucket,
+  's3_key_prefix': pg_wal_s3_key_prefix,
+  'rotate_days': pg_wal_rotate_days | int,
+  'archive_timeout': pg_wal_archive_timeout | int,
+  'backup_time': pg_wal_backup_time,
+  'process_max': pg_wal_process_max | int
+} | to_nice_json }}

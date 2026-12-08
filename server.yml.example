@@ -154,6 +154,24 @@ projects:
 #       remote_port: 3128         # порт на стороне шлюза (1..65535)
 #       docker: true              # опционально (по умолчанию false): открыть для контейнеров проектов
 
+# --- WAL-архивирование Postgres: PITR через pgBackRest в S3 (опционально, docs/wal.md) ---
+# По умолчанию выключено (ничего не ставится). Для баз > 5–10 ГБ и восстановления на любую секунду.
+# По умолчанию использует S3-бакет из restic_s3_repository_base и ключи s3_access_key / s3_secret_key
+# (пишет в <server_name>/pg-wal/<14-дневный период>, не пересекаясь с restic).
+# pg_wal:
+#   enabled: true
+#   # s3_endpoint: "s3.example.org" # опционально: отдельный S3 (ключи — pg_wal_s3_* или s3_* в secrets.yml)
+#   # s3_bucket: "my-pg-wal-bucket"
+#   # s3_region: "us-east-1"
+#   # s3_uri_style: "path"          # path или host
+#   # rotate_days: 14               # смена папки в S3, 1..20 (< 30 дней Object Lock)
+#   # archive_timeout: 300          # принудительный сброс WAL раз в N секунд (60..3600)
+#   # backup_time: "03:30"          # время full/diff базовой копии (ЧЧ:ММ)
+#   # process_max: 2                # потоков сжатия/загрузки (1..8)
+#   # wal_lag_alert_minutes: 30     # алерт в Telegram при отсутствии свежего WAL (0 — выкл.)
+#   # wal_queue_alert_mb: 1024      # алерт при росте pg_wal выше N МБ (0 — выкл.)
+#   # backup_max_age_hours: 36      # алерт при отсутствии свежего full/diff бэкапа
+
 # --- Любое умолчание движка (group_vars/all/main.yml)
 # Можно поменять здесь, тем же ключом — например, лимиты запросов Traefik:
 # traefik_ratelimit_average: 300

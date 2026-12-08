@@ -1,0 +1,6 @@
+# Управляется Ansible (роль wal, docs/wal.md).
+# WAL-архивирование Postgres (PITR) через pgBackRest в S3 с Object Lock.
+wal_level = replica
+archive_mode = on
+archive_command = '/usr/local/bin/infra-wal-archive %p'
+archive_timeout = {{ pg_wal_archive_timeout }}

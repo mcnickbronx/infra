@@ -1,0 +1,89 @@
+# Установка и настройка pgBackRest с шифрованием и S3 Object Lock (14-дневная ротация префикса).
+# Конфиг 95-wal.conf кладётся ПОСЛЕ установки pgbackrest, pgbackrest.conf и infra-wal-archive,
+# чтобы после перезапуска Postgres archive_command сразу был готов к работе.
+
+- name: Установка pgBackRest (из репозитория PGDG)
+  ansible.builtin.apt:
+    name: pgbackrest
+    state: present
+
+- name: Папки настроек, состояния и журналов WAL-архивирования
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /etc/pgbackrest, owner: postgres, group: postgres, mode: "0700" }
+    - { path: /etc/infra-wal, owner: root, group: root, mode: "0755" }
+    - { path: /var/lib/infra-wal, owner: postgres, group: postgres, mode: "0755" }
+    - { path: /var/log/pgbackrest, owner: postgres, group: postgres, mode: "0750" }
+  loop_control:
+    label: "{{ item.path }}"
+
+- name: Настройки pgBackRest с ключами S3 и паролем шифрования (только postgres)
+  ansible.builtin.template:
+    src: pgbackrest.conf.j2
+    dest: /etc/pgbackrest/pgbackrest.conf
+    owner: postgres
+    group: postgres
+    mode: "0600"
+  no_log: true
+
+- name: Описание WAL-архивирования без секретов (/etc/infra-wal/config.json)
+  ansible.builtin.template:
+    src: config.json.j2
+    dest: /etc/infra-wal/config.json
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Скрипты WAL-архивирования и восстановления (infra-wal-archive, infra-wal-backup, infra-wal)
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "/usr/local/bin/{{ item.src }}"
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: infra-wal-archive, mode: "0755" }
+    - { src: infra-wal-backup, mode: "0750" }
+    - { src: infra-wal, mode: "0755" }
+  loop_control:
+    label: "{{ item.src }}"
+
+- name: Включение archive_mode в Postgres (conf.d/95-wal.conf)
+  ansible.builtin.template:
+    src: 95-wal.conf.j2
+    dest: "/etc/postgresql/{{ postgres_version }}/main/conf.d/95-wal.conf"
+    owner: postgres
+    group: postgres
+    mode: "0644"
+  notify: Restart postgresql
+
+- name: Сервис systemd для базовых копий Postgres (infra-wal-backup.service)
+  ansible.builtin.copy:
+    src: infra-wal-backup.service
+    dest: /etc/systemd/system/infra-wal-backup.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Таймер базовых копий Postgres (infra-wal-backup.timer)
+  ansible.builtin.template:
+    src: infra-wal-backup.timer.j2
+    dest: /etc/systemd/system/infra-wal-backup.timer
+    owner: root
+    group: root
+    mode: "0644"
+  register: wal_timer_file
+
+- name: Таймер infra-wal-backup включён
+  ansible.builtin.systemd:
+    name: infra-wal-backup.timer
+    enabled: true
+    state: "{{ 'restarted' if wal_timer_file is changed else 'started' }}"
+    daemon_reload: true
+  when: not ansible_check_mode

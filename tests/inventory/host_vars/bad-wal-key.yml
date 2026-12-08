@@ -1,0 +1,6 @@
+expect_error: "неизвестные ключи"
+pg_wal:
+  enabled: true
+  bad_option: 123
+projects:
+  site: {net: 5, devs: [ivan]}

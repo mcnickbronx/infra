@@ -1,0 +1,10 @@
+{
+    "archive_timeout": 300,
+    "backup_time": "03:30",
+    "postgres_version": 17,
+    "process_max": 2,
+    "rotate_days": 14,
+    "s3_bucket": "backups",
+    "s3_endpoint": "s3.fixture.test",
+    "s3_key_prefix": "full/pg-wal"
+}

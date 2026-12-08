@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Управляется Ansible (роль wal, docs/wal.md).
+# Вызывается PostgreSQL из archive_command (от пользователя postgres):
+#   /usr/local/bin/infra-wal-archive %p
+# Отправляет WAL-сегмент в активный 14-дневный S3-период (/var/lib/infra-wal/current-period).
+# При ошибке S3 оставляет маркер в /var/lib/infra-wal/archive-failed (его видит health-check)
+# и возвращает ошибку Postgres — сегмент остаётся в pg_wal и отправляется повторно позже.
+set -Eeuo pipefail
+
+WAL_PATH=${1:?Использование: infra-wal-archive <путь-к-wal>}
+CONFIG=${INFRA_WAL_CONFIG:-/etc/infra-wal/config.json}
+STATE=${INFRA_WAL_STATE:-/var/lib/infra-wal}
+
+[ -r "$CONFIG" ] || { echo "infra-wal-archive: нет конфига $CONFIG" >&2; exit 1; }
+PREFIX=$(jq -r '.s3_key_prefix' "$CONFIG")
+ROTATE_DAYS=$(jq -r '.rotate_days' "$CONFIG")
+[ -n "$PREFIX" ] && [ "$PREFIX" != null ] || { echo "infra-wal-archive: пустой s3_key_prefix" >&2; exit 1; }
+
+period_now() {
+  local now
+  now=${INFRA_WAL_NOW:-$(date -u +%s)}
+  python3 -c '
+import datetime, sys
+epoch, days = int(sys.argv[1]), int(sys.argv[2])
+start = (epoch // 86400 // days) * days * 86400
+print(datetime.datetime.fromtimestamp(start, datetime.timezone.utc).strftime("%Y-%m-%d"))
+' "$now" "$ROTATE_DAYS"
+}
+
+PERIOD=""
+if [ -s "$STATE/current-period" ]; then
+  IFS= read -r PERIOD < "$STATE/current-period" || true
+fi
+
+# Первый запуск до ночного бэкапа: инициализируем stanza в текущем периоде
+if [ -z "$PERIOD" ]; then
+  PERIOD=$(period_now)
+  if ! pgbackrest --stanza=main --repo1-path="/$PREFIX/$PERIOD" stanza-create; then
+    printf '%s %s stanza-create\n' "$(date '+%F %H:%M')" "$PERIOD" > "$STATE/archive-failed"
+    exit 1
+  fi
+  tmp="$STATE/current-period.tmp.$$"
+  printf '%s\n' "$PERIOD" > "$tmp"
+  mv "$tmp" "$STATE/current-period"
+fi
+
+if pgbackrest --stanza=main --repo1-path="/$PREFIX/$PERIOD" archive-push "$WAL_PATH"; then
+  rm -f "$STATE/archive-failed"
+  touch "$STATE/archive-last-ok"
+  exit 0
+else
+  rc=$?
+  printf '%s %s %s\n' "$(date '+%F %H:%M')" "$PERIOD" "$(basename "$WAL_PATH")" > "$STATE/archive-failed"
+  exit "$rc"
+fi

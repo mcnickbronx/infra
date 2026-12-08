@@ -61,5 +61,7 @@
       tags: [tunnel]
     - role: backup        # ночные бэкапы restic
       tags: [backup]
+    - role: wal           # опциональное WAL-архивирование Postgres (pgBackRest в S3 с Object Lock)
+      tags: [wal, backup]
     - role: monitoring    # health-check каждые 10 минут: диск, память, упавшие службы и контейнеры...
       tags: [monitoring]

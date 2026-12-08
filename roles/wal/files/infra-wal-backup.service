@@ -1,0 +1,11 @@
+# Управляется Ansible (роль wal, docs/wal.md).
+[Unit]
+Description=PostgreSQL WAL base backup (pgBackRest -> S3)
+After=postgresql.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/infra-wal-backup
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

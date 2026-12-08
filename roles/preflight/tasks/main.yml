@@ -278,6 +278,9 @@
 - name: Проверки исходящего SSH-туннеля
   ansible.builtin.import_tasks: tunnel.yml
 
+- name: Проверки WAL-архивирования Postgres
+  ansible.builtin.import_tasks: wal.yml
+
 # Группа проектов без root, названная как чужой проект, — это один пользователь <имя>-run и один Docker
 # на двоих: проект оказался бы в группе, где его не ждут
 - name: Группа проектов без root не называется как другой проект

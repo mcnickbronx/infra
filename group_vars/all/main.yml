@@ -78,6 +78,11 @@ mail: {}
 # По умолчанию выключен: ничего не ставится. Включение — tunnel.enabled: true, host, user и forwards в server.yml.
 tunnel: {}
 
+# --- WAL-архивирование Postgres (PITR через pgBackRest в S3 с Object Lock; docs/wal.md) ---
+# По умолчанию выключено: ничего не ставится. Включение — pg_wal.enabled: true (берёт S3 из
+# restic_s3_repository_base или отдельные s3_endpoint / s3_bucket в блоке pg_wal).
+pg_wal: {}
+
 # --- Ссылка доступа ---
 # Вход по SSH с меняющегося IP (мобильный интернет, поездка): одна секретная ссылка на сервер
 # (sudo infra-access link). Открыть её и нажать кнопку — SSH открыт текущему IP на access_link_hours
@@ -147,6 +152,9 @@ restic_password: "{{ secrets.restic_password }}"
 # Ключи, которые вписывает администратор; пустые ("" или без значения) — не заданы
 restic_aws_access_key_id: "{{ secrets.s3_access_key | default('', true) }}"
 restic_aws_secret_access_key: "{{ secrets.s3_secret_key | default('', true) }}"
+pg_wal_cipher_pass: "{{ secrets.pg_wal_cipher_pass | default('', true) }}"
+pg_wal_s3_access_key: "{{ secrets.pg_wal_s3_access_key | default('', true) or restic_aws_access_key_id }}"
+pg_wal_s3_secret_key: "{{ secrets.pg_wal_s3_secret_key | default('', true) or restic_aws_secret_access_key }}"
 # Явный список в server.yml заменяет умолчание; здесь только имена ключей secrets.yml.
 container_registries:
   - {host: ghcr.io, user_key: ghcr_user, token_key: ghcr_token}

@@ -1,0 +1,39 @@
+# Выключение WAL-архивирования, если ранее оно включалось движком (маркер — /etc/infra-wal/config.json).
+# На сервере, где WAL не включали, ничего не делает.
+# Копии в S3 и pg_wal_cipher_pass в secrets.yml сохраняются (нужны для восстановления старых копий).
+
+- name: Включалось ли WAL-архивирование движком на этом сервере
+  ansible.builtin.stat:
+    path: /etc/infra-wal/config.json
+  register: wal_managed
+  check_mode: false
+
+- name: Выключение таймера и archive_mode Postgres
+  when: wal_managed.stat.exists
+  block:
+    - name: Таймер и сервис infra-wal-backup остановлены и выключены
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop:
+        - infra-wal-backup.timer
+        - infra-wal-backup.service
+      failed_when: false
+
+    - name: Конфиг archive_mode Postgres убран
+      ansible.builtin.file:
+        path: "/etc/postgresql/{{ postgres_version }}/main/conf.d/95-wal.conf"
+        state: absent
+      notify: Restart postgresql
+
+    - name: Файлы конфигурации и юнитов WAL-архивирования убраны
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/pgbackrest/pgbackrest.conf
+        - /etc/infra-wal/config.json
+        - /etc/systemd/system/infra-wal-backup.timer
+        - /etc/systemd/system/infra-wal-backup.service
+      notify: Reload systemd

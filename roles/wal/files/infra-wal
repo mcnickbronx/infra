@@ -1,0 +1,229 @@
+#!/usr/bin/env bash
+# Управляется Ansible (роль wal, docs/wal.md).
+# Управление WAL-архивированием Postgres (pgBackRest -> S3 с Object Lock) и PITR-восстановлением.
+# Использование:
+#   sudo infra-wal status
+#   sudo infra-wal backup [--full]
+#   sudo infra-wal check [--period YYYY-MM-DD]
+#   sudo infra-wal info [--period YYYY-MM-DD]
+#   sudo infra-wal restore-temp --target "YYYY-MM-DD HH:MM:SS+03" [--period YYYY-MM-DD] [--dir /var/tmp/pg-pitr] [--port 5433]
+#   sudo infra-wal restore-temp-stop [--dir /var/tmp/pg-pitr]
+set -Eeuo pipefail
+
+CONFIG=${INFRA_WAL_CONFIG:-/etc/infra-wal/config.json}
+STATE=${INFRA_WAL_STATE:-/var/lib/infra-wal}
+BACKUP_BIN=${INFRA_WAL_BACKUP_BIN:-/usr/local/bin/infra-wal-backup}
+
+usage() {
+  cat >&2 <<'EOF'
+Использование:
+  sudo infra-wal status
+  sudo infra-wal backup [--full]
+  sudo infra-wal check [--period YYYY-MM-DD]
+  sudo infra-wal info [--period YYYY-MM-DD]
+  sudo infra-wal restore-temp --target "YYYY-MM-DD HH:MM:SS+03" [--period YYYY-MM-DD] [--dir /var/tmp/pg-pitr] [--port 5433]
+  sudo infra-wal restore-temp-stop [--dir /var/tmp/pg-pitr]
+EOF
+  exit 2
+}
+
+require_config() {
+  [ -r "$CONFIG" ] || { echo "WAL-архивирование не настроено ($CONFIG нет). Включите pg_wal.enabled: true в server.yml" >&2; exit 1; }
+  PREFIX=$(jq -r '.s3_key_prefix' "$CONFIG")
+  ROTATE_DAYS=$(jq -r '.rotate_days' "$CONFIG")
+  PG_VER=$(jq -r '.postgres_version' "$CONFIG")
+  BUCKET=$(jq -r '.s3_bucket' "$CONFIG")
+  ENDPOINT=$(jq -r '.s3_endpoint' "$CONFIG")
+}
+
+calc_periods() {
+  local now
+  now=${INFRA_WAL_NOW:-$(date -u +%s)}
+  python3 -c '
+import datetime, sys
+epoch, days = int(sys.argv[1]), int(sys.argv[2])
+cur = (epoch // 86400 // days) * days * 86400
+prev = cur - days * 86400
+fmt = lambda t: datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime("%Y-%m-%d")
+print(fmt(cur), fmt(prev))
+' "$now" "$ROTATE_DAYS"
+}
+
+active_period() {
+  local p=""
+  if [ -s "$STATE/current-period" ]; then
+    IFS= read -r p < "$STATE/current-period" || true
+  fi
+  if [ -z "$p" ]; then
+    read -r p _ < <(calc_periods)
+  fi
+  printf '%s\n' "$p"
+}
+
+validate_period() {
+  [[ "$1" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "Неверный формат периода '$1' (нужно YYYY-MM-DD)" >&2; exit 2; }
+}
+
+cmd_status() {
+  require_config
+  local period pg_wal_dir wal_mb arch
+  period=$(active_period)
+  pg_wal_dir="/var/lib/postgresql/$PG_VER/main/pg_wal"
+  echo "WAL-архив Postgres (pgBackRest)"
+  echo "  S3:              https://$ENDPOINT/$BUCKET/$PREFIX/<период>"
+  echo "  Активный период: $period (ротация каждые $ROTATE_DAYS дн.)"
+  if [ -s "$STATE/backup-failed" ]; then
+    echo "  Базовый бэкап:   ОШИБКА — $(cat "$STATE/backup-failed")"
+  elif [ -s "$STATE/backup-last-ok" ]; then
+    echo "  Базовый бэкап:   ок — $(cat "$STATE/backup-last-ok")"
+  else
+    echo "  Базовый бэкап:   ещё не выполнялся (запустите: sudo infra-wal backup --full)"
+  fi
+  if [ -s "$STATE/archive-failed" ]; then
+    echo "  Отправка WAL:    ОШИБКА — $(cat "$STATE/archive-failed")"
+  elif [ -f "$STATE/archive-last-ok" ]; then
+    echo "  Отправка WAL:    ок — последний $(date -r "$STATE/archive-last-ok" '+%F %H:%M')"
+  else
+    echo "  Отправка WAL:    ещё не было"
+  fi
+  if [ -d "$pg_wal_dir" ]; then
+    wal_mb=$(du -sm "$pg_wal_dir" 2>/dev/null | awk '{print $1}')
+    echo "  Очередь pg_wal:  ${wal_mb:-0} МБ ($pg_wal_dir)"
+  fi
+  arch=$(runuser -u postgres -- psql -X -q -tA -c \
+    "SELECT 'архивировано=' || archived_count || ', ошибок=' || failed_count || COALESCE(', последний=' || to_char(last_archived_time, 'YYYY-MM-DD HH24:MI'), '') || COALESCE(', посл.ошибка=' || to_char(last_failed_time, 'YYYY-MM-DD HH24:MI'), '') FROM pg_stat_archiver;" \
+    2>/dev/null || true)
+  [ -z "$arch" ] || echo "  pg_stat_archiver: $arch"
+  echo
+  echo "Снимки в текущем периоде ($period):"
+  runuser -u postgres -- pgbackrest --stanza=main --repo1-path="/$PREFIX/$period" info || true
+}
+
+cmd_check() {
+  require_config
+  local period=""
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --period) [ "$#" -ge 2 ] || usage; period=$2; shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  [ -n "$period" ] || period=$(active_period)
+  validate_period "$period"
+  echo "Проверка stanza=main в /$PREFIX/$period..."
+  runuser -u postgres -- pgbackrest --stanza=main --repo1-path="/$PREFIX/$period" check
+  echo "OK: связь с S3, шифрование и архивирование WAL в порядке."
+}
+
+cmd_info() {
+  require_config
+  local period="" cur prev
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --period) [ "$#" -ge 2 ] || usage; period=$2; shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  if [ -n "$period" ]; then
+    validate_period "$period"
+    runuser -u postgres -- pgbackrest --stanza=main --repo1-path="/$PREFIX/$period" info
+    return 0
+  fi
+  read -r cur prev < <(calc_periods)
+  echo "=== Текущий период: $cur ==="
+  runuser -u postgres -- pgbackrest --stanza=main --repo1-path="/$PREFIX/$cur" info || true
+  echo
+  echo "=== Предыдущий период: $prev ==="
+  runuser -u postgres -- pgbackrest --stanza=main --repo1-path="/$PREFIX/$prev" info || true
+}
+
+cmd_restore_temp() {
+  require_config
+  local target="" period="" dir="/var/tmp/pg-pitr" port="5433"
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --target) [ "$#" -ge 2 ] || usage; target=$2; shift 2 ;;
+      --period) [ "$#" -ge 2 ] || usage; period=$2; shift 2 ;;
+      --dir)    [ "$#" -ge 2 ] || usage; dir=$2; shift 2 ;;
+      --port)   [ "$#" -ge 2 ] || usage; port=$2; shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  [ -n "$target" ] || { echo "Укажите --target \"YYYY-MM-DD HH:MM:SS+03\"" >&2; exit 2; }
+  [[ "$port" =~ ^[0-9]+$ ]] && [ "$port" -ge 1025 ] && [ "$port" -le 65535 ] && [ "$port" != 5432 ] || {
+    echo "Порт должен быть 1025..65535 и не 5432 (боевой Postgres)" >&2; exit 2; }
+  [ -n "$period" ] || period=$(active_period)
+  validate_period "$period"
+  if [ -e "$dir" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then
+    echo "Каталог $dir уже существует и не пуст. Сначала выполните: sudo infra-wal restore-temp-stop --dir $dir" >&2
+    exit 1
+  fi
+  install -d -o postgres -g postgres -m 0700 "$dir"
+
+  echo "Восстановление кластера из /$PREFIX/$period на момент '$target' в $dir..."
+  runuser -u postgres -- pgbackrest --stanza=main \
+    --repo1-path="/$PREFIX/$period" \
+    --pg1-path="$dir" \
+    --type=time \
+    --target="$target" \
+    --target-action=promote \
+    --recovery-option="restore_command=pgbackrest --stanza=main --repo1-path=/$PREFIX/$period archive-get %f %p" \
+    restore
+
+  # Изоляция временного кластера: свой порт на localhost и ОБЯЗАТЕЛЬНО archive_mode = off,
+  # чтобы временный Postgres не писал WAL в боевой S3.
+  runuser -u postgres -- bash -c 'cat >> "$1/postgresql.auto.conf"' _ "$dir" <<EOF
+# Временный PITR-кластер (infra-wal restore-temp)
+listen_addresses = '127.0.0.1'
+port = $port
+archive_mode = off
+archive_command = ''
+unix_socket_directories = '/var/run/postgresql'
+EOF
+  touch "$dir/.infra-wal-temp"
+  chown postgres:postgres "$dir/.infra-wal-temp"
+
+  local pg_ctl="/usr/lib/postgresql/$PG_VER/bin/pg_ctl"
+  echo "Запуск временного Postgres на 127.0.0.1:$port..."
+  runuser -u postgres -- "$pg_ctl" -D "$dir" -l "$dir/restore.log" -w start
+
+  echo
+  echo "Готово! Временный кластер на момент '$target' запущен на порту $port."
+  echo "  Посмотреть базы:     sudo -u postgres psql -p $port -l"
+  echo "  Снять дамп проекта:  sudo -u postgres pg_dump -p $port -Fc <проект> > /tmp/<проект>-pitr.pgdump"
+  echo "  Остановить и убрать: sudo infra-wal restore-temp-stop --dir $dir"
+}
+
+cmd_restore_temp_stop() {
+  require_config
+  local dir="/var/tmp/pg-pitr"
+  while [ "$#" -gt 0 ]; do
+    case $1 in
+      --dir) [ "$#" -ge 2 ] || usage; dir=$2; shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  [ -f "$dir/.infra-wal-temp" ] || {
+    echo "В $dir нет маркера .infra-wal-temp — удалять этот каталог запрещено" >&2
+    exit 1
+  }
+  local pg_ctl="/usr/lib/postgresql/$PG_VER/bin/pg_ctl"
+  if [ -f "$dir/postmaster.pid" ]; then
+    runuser -u postgres -- "$pg_ctl" -D "$dir" stop -m fast || true
+  fi
+  rm -rf "$dir"
+  echo "Временный PITR-кластер $dir остановлен и удалён."
+}
+
+CMD=${1:-}
+[ -n "$CMD" ] || usage
+shift
+case $CMD in
+  status)            cmd_status "$@" ;;
+  backup)            exec "$BACKUP_BIN" "$@" ;;
+  check)             cmd_check "$@" ;;
+  info)              cmd_info "$@" ;;
+  restore-temp)      cmd_restore_temp "$@" ;;
+  restore-temp-stop) cmd_restore_temp_stop "$@" ;;
+  *) usage ;;
+esac

@@ -933,6 +933,28 @@ sudo infra-tunnel status                # показать адреса для �
   служба `infra-tunnel` остановится и правила UFW с пометкой `infra-tunnel` удалятся;
   ключ `/etc/infra/tunnel_key` останется на месте.
 
+## WAL-архивирование Postgres (PITR)
+
+По умолчанию выключено и ничего не ставит. Включается для серверов с крупными базами (> 5–10 ГБ)
+или при необходимости отката на точную секунду (подробности — `docs/wal.md`). Отправляет только
+WAL-сегменты изменений и ночные `full`/`diff` копии напрямую в S3 с Object Lock (14-дневные папки,
+сервер в S3 ничего не удаляет). При недоступности S3 WAL остаются в `pg_wal`, а `health-check.sh`
+сразу шлёт уведомление в Telegram:
+
+```bash
+sudo infra edit                         # добавить pg_wal.enabled: true (берёт S3 из restic_s3_repository_base)
+sudo infra apply                        # ставит pgbackrest, создаёт pg_wal_cipher_pass, перезапускает Postgres
+sudo infra-wal backup --full            # первый полный бэкап, не дожидаясь 03:30
+sudo infra-wal check                    # проверить S3, шифрование и архивирование WAL
+sudo infra-wal status                   # активный период, последний бэкап, очередь pg_wal
+sudo infra-wal restore-temp --target "2026-12-08 14:23:10+03"   # изолированный PITR-кластер на порту 5433
+sudo infra-wal restore-temp-stop        # остановить и удалить временный кластер
+```
+
+- Сразу сохраните `pg_wal_cipher_pass` из `/etc/infra/secrets.yml` в менеджер паролей.
+- Выключить — поставить `pg_wal.enabled: false` (или убрать блок `pg_wal:`) и применить: таймер
+  остановится, `95-wal.conf` удалится, копии в S3 и `pg_wal_cipher_pass` останутся на месте.
+
 ## Если движок больше не нужен
 
 Движок только **применяет** настройки. Всё, что он настроил, — обычная конфигурация Linux

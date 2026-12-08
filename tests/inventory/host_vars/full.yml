@@ -26,6 +26,10 @@ tunnel:
     - name: aux
       local_port: 18080
       remote_port: 8080
+pg_wal:
+  enabled: true
+  archive_timeout: 300
+  backup_time: "03:30"
 
 docker_users: [dina]
 projects:

@@ -51,6 +51,12 @@ MAIL_ENABLED=true
 MAIL_DEFERRED_DIR=${HEALTH_MAIL_DEFERRED_DIR:-/var/spool/postfix/deferred}
 TUNNEL_ENABLED=true
 TUNNEL_PORTS=(13128 18080)
+PG_WAL_ENABLED=true
+PG_WAL_STATE_DIR=${HEALTH_PG_WAL_STATE_DIR:-/var/lib/infra-wal}
+PG_WAL_DIR=${HEALTH_PG_WAL_DIR:-/var/lib/postgresql/17/main/pg_wal}
+PG_WAL_LAG_MIN=30
+PG_WAL_QUEUE_MB=1024
+PG_WAL_MAX_AGE_H=36
 
 PROBLEMS=""
 BACKUP_EVENT=""    # один итог для проверки и утренней сводки
@@ -762,6 +768,38 @@ check_backup_hourly() {
   fi
 }
 
+# ---------- WAL-архивирование Postgres (PITR в S3, docs/wal.md) ----------
+# При недоступности S3 WAL остаются в pg_wal, а об ошибке и росте очереди сразу сообщает мониторинг.
+check_pg_wal() {
+  [ "$PG_WAL_ENABLED" = true ] || return 0
+  local wal_mb age_min
+  if [ -s "$PG_WAL_STATE_DIR/archive-failed" ]; then
+    problem "WAL-архив Postgres не отправляется в S3: $(head -1 "$PG_WAL_STATE_DIR/archive-failed")" \
+      "sudo infra-wal status; sudo tail -30 /var/log/pgbackrest/main-archive-push.log"
+  elif [ "$PG_WAL_LAG_MIN" -gt 0 ] && [ -f "$PG_WAL_STATE_DIR/archive-last-ok" ] \
+       && [ -n "$(find "$PG_WAL_STATE_DIR/archive-last-ok" -mmin +"$PG_WAL_LAG_MIN" 2>/dev/null)" ]; then
+    problem "WAL-архив Postgres не обновлялся с $(date -r "$PG_WAL_STATE_DIR/archive-last-ok" '+%F %H:%M')" \
+      "sudo infra-wal status"
+  fi
+  if [ "$PG_WAL_QUEUE_MB" -gt 0 ] && [ -d "$PG_WAL_DIR" ]; then
+    wal_mb=$(du -sm "$PG_WAL_DIR" 2>/dev/null | awk '{print $1}')
+    if [ "${wal_mb:-0}" -ge "$PG_WAL_QUEUE_MB" ]; then
+      problem "Очередь WAL Postgres выросла до ${wal_mb} МБ (порог ${PG_WAL_QUEUE_MB} МБ)" \
+        "S3 недоступен? sudo infra-wal status"
+    fi
+  fi
+  if [ -s "$PG_WAL_STATE_DIR/backup-failed" ]; then
+    problem "Базовый бэкап Postgres (WAL) не удался: $(head -1 "$PG_WAL_STATE_DIR/backup-failed")" \
+      "sudo journalctl -u infra-wal-backup -n 50; sudo infra-wal status"
+  elif [ -f "$PG_WAL_STATE_DIR/backup-last-ok" ]; then
+    age_min=$(( PG_WAL_MAX_AGE_H * 60 ))
+    if [ -n "$(find "$PG_WAL_STATE_DIR/backup-last-ok" -mmin +"$age_min" 2>/dev/null)" ]; then
+      problem "Базовый бэкап Postgres (WAL) не делался с $(date -r "$PG_WAL_STATE_DIR/backup-last-ok" '+%F %H:%M')" \
+        "sudo systemctl status infra-wal-backup.timer; sudo infra-wal status"
+    fi
+  fi
+}
+
 # ---------- Итог: список проблем, уведомления, сводка ----------
 # Для людей: «что», под ним подробности
 render() { awk -F'\t' 'NF { print "• " $1; if ($2 != "") print "  " $2 }' <<<"$1"; }
@@ -989,6 +1027,7 @@ check_site_5xx
 check_autodeploy
 check_backup
 check_backup_hourly
+check_pg_wal
 
 case $MODE in
   --notify) notify_changes; ping_healthchecks ;;

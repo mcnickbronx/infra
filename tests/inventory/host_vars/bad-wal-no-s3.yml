@@ -1,0 +1,5 @@
+expect_error: "нужен настроенный S3"
+pg_wal:
+  enabled: true
+projects:
+  site: {net: 5, devs: [ivan]}

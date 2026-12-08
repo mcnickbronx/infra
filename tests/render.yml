@@ -46,6 +46,10 @@
       - tunnel/infra-tunnel.service
       - tunnel/config.json
       - tunnel/known_hosts
+      - wal/pgbackrest.conf
+      - wal/95-wal.conf
+      - wal/config.json
+      - wal/infra-wal-backup.timer
     # Вычисляемые значения (derived.yml): от них зависят все правила доступа
     derived:
       host_people: "{{ host_people }}"
@@ -82,6 +86,20 @@
       tunnel_docker_ports: "{{ tunnel_docker_ports }}"
       tunnel_ufw_ports: "{{ tunnel_ufw_ports }}"
       tunnel_needs_infra0: "{{ tunnel_needs_infra0 }}"
+      pg_wal_enabled: "{{ pg_wal_enabled }}"
+      pg_wal_s3_endpoint: "{{ pg_wal_s3_endpoint }}"
+      pg_wal_s3_bucket: "{{ pg_wal_s3_bucket }}"
+      pg_wal_s3_region: "{{ pg_wal_s3_region }}"
+      pg_wal_s3_uri_style: "{{ pg_wal_s3_uri_style }}"
+      pg_wal_s3_verify_tls: "{{ pg_wal_s3_verify_tls }}"
+      pg_wal_s3_key_prefix: "{{ pg_wal_s3_key_prefix }}"
+      pg_wal_rotate_days: "{{ pg_wal_rotate_days }}"
+      pg_wal_archive_timeout: "{{ pg_wal_archive_timeout }}"
+      pg_wal_backup_time: "{{ pg_wal_backup_time }}"
+      pg_wal_process_max: "{{ pg_wal_process_max }}"
+      pg_wal_lag_alert_minutes: "{{ pg_wal_lag_alert_minutes }}"
+      pg_wal_queue_alert_mb: "{{ pg_wal_queue_alert_mb }}"
+      pg_wal_backup_max_age_hours: "{{ pg_wal_backup_max_age_hours }}"
       # Умолчания, которые читают только задачи ролей (в шаблонах их нет): без этих строк пропажу
       # или другое число в group_vars офлайн не видно, а apply на сервере падает или меняет владельцев файлов
       docker_major_version: "{{ docker_major_version }}"

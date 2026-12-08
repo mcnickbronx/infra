@@ -718,6 +718,17 @@ cmd_status() {
     tun_ports=$(jq -r '[.forwards[].local_port | tostring] | join(", ")' /etc/infra-tunnel/config.json 2>/dev/null || true)
     echo "Туннель: ${tun_host:-включён} · infra-tunnel $tun_st · порты: ${tun_ports:-—} (проверка — sudo infra-tunnel check)"
   fi
+  if [ -f /etc/infra-wal/config.json ]; then
+    local wal_period wal_bk wal_arch
+    wal_period=$(head -1 /var/lib/infra-wal/current-period 2>/dev/null || true)
+    if [ -s /var/lib/infra-wal/backup-failed ]; then wal_bk="бэкап ОШИБКА ($(head -1 /var/lib/infra-wal/backup-failed))"
+    elif [ -s /var/lib/infra-wal/backup-last-ok ]; then wal_bk="бэкап $(head -1 /var/lib/infra-wal/backup-last-ok)"
+    else wal_bk="бэкап ещё не делался"; fi
+    if [ -s /var/lib/infra-wal/archive-failed ]; then wal_arch="WAL ОШИБКА"
+    elif [ -f /var/lib/infra-wal/archive-last-ok ]; then wal_arch="WAL $(date -r /var/lib/infra-wal/archive-last-ok '+%F %H:%M')"
+    else wal_arch="WAL ещё не было"; fi
+    echo "WAL-архив (PITR): период ${wal_period:-—} · $wal_bk · $wal_arch (sudo infra-wal status)"
+  fi
 
   echo
   if [ ! -s /etc/restic/projects.json ]; then

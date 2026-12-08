@@ -93,6 +93,20 @@
             "blog-dev"
         ]
     },
+    "pg_wal_archive_timeout": 300,
+    "pg_wal_backup_max_age_hours": 36,
+    "pg_wal_backup_time": "03:30",
+    "pg_wal_enabled": true,
+    "pg_wal_lag_alert_minutes": 30,
+    "pg_wal_process_max": 2,
+    "pg_wal_queue_alert_mb": 1024,
+    "pg_wal_rotate_days": 14,
+    "pg_wal_s3_bucket": "backups",
+    "pg_wal_s3_endpoint": "s3.fixture.test",
+    "pg_wal_s3_key_prefix": "full/pg-wal",
+    "pg_wal_s3_region": "us-east-1",
+    "pg_wal_s3_uri_style": "path",
+    "pg_wal_s3_verify_tls": true,
     "postgres_memory_share": 0.4,
     "postgres_version": 17,
     "project_backup_config": {

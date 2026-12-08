@@ -1,0 +1,11 @@
+# Опциональное WAL-архивирование Postgres (PITR через pgBackRest в S3 с Object Lock; docs/wal.md).
+# По умолчанию выключено (pg_wal.enabled: false): на сервере ничего не ставится.
+# Если было включено раньше и выключено — cleanup.yml отключит archive_mode и остановит таймер.
+
+- name: Настройка WAL-архивирования Postgres (pgBackRest)
+  ansible.builtin.include_tasks: setup.yml
+  when: pg_wal_enabled
+
+- name: Выключение WAL-архивирования Postgres (если ранее было включено движком)
+  ansible.builtin.include_tasks: cleanup.yml
+  when: not pg_wal_enabled

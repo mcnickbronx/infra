@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # создаёт project, rootless открывает её своим контейнерам
 ORDER = [("preflight", "secrets"), ("docker", "traefik"), ("traefik", "crowdsec"), ("base", "access"),
          ("traefik", "access"), ("users", "project"), ("project", "rootless"), ("rootless", "mail"),
-         ("rootless", "tunnel")]
+         ("rootless", "tunnel"), ("postgres", "wal")]
 
 
 @unittest.skipUnless(importlib.util.find_spec("yaml"), "нужен PyYAML (есть в .venv движка)")

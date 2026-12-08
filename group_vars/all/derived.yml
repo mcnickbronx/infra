@@ -178,3 +178,68 @@ tunnel_ufw_ports: >-
   {{ tunnel_docker_ports if (tunnel_enabled and tunnel_has_rootful_projects) else [] }}
 tunnel_needs_infra0: >-
   {{ tunnel_enabled and (tunnel_docker_ports | length > 0) and (not tunnel_has_rootful_projects) and tunnel_has_rootless_projects }}
+
+# WAL-архивирование Postgres (PITR через pgBackRest в S3 с Object Lock; docs/wal.md).
+# По умолчанию выключено; при pg_wal.enabled: true параметры S3 берутся из блока pg_wal или из restic_s3_repository_base.
+pg_wal_enabled: "{{ (pg_wal.enabled | default(false)) is sameas true if pg_wal is mapping else false }}"
+pg_wal_restic_s3_parts: >-
+  {%- set raw = (restic_s3_repository_base | default('', true) | string | trim) -%}
+  {%- if raw is match('^s3:https?://[^/]+/.+') -%}
+  {%-   set stripped = raw | regex_replace('^s3:https?://', '') | regex_replace('/+$', '') -%}
+  {%-   set parts = stripped.split('/') -%}
+  {{ {'endpoint': parts[0], 'bucket': parts[1], 'prefix': (parts[2:] | join('/'))} }}
+  {%- else -%}
+  {{ {'endpoint': '', 'bucket': '', 'prefix': ''} }}
+  {%- endif -%}
+pg_wal_s3_endpoint: >-
+  {%- if pg_wal is mapping and pg_wal.s3_endpoint is defined and pg_wal.s3_endpoint is string and (pg_wal.s3_endpoint | trim | length > 0) -%}
+  {{ pg_wal.s3_endpoint | trim | regex_replace('^https?://', '') | regex_replace('/+$', '') }}
+  {%- else -%}
+  {{ pg_wal_restic_s3_parts.endpoint }}
+  {%- endif -%}
+pg_wal_s3_bucket: >-
+  {%- if pg_wal is mapping and pg_wal.s3_bucket is defined and pg_wal.s3_bucket is string and (pg_wal.s3_bucket | trim | length > 0) -%}
+  {{ pg_wal.s3_bucket | trim }}
+  {%- else -%}
+  {{ pg_wal_restic_s3_parts.bucket }}
+  {%- endif -%}
+pg_wal_s3_region: >-
+  {{ (pg_wal.s3_region | trim) if (pg_wal is mapping and pg_wal.s3_region is defined
+     and pg_wal.s3_region is string and (pg_wal.s3_region | trim | length > 0)) else 'us-east-1' }}
+pg_wal_s3_uri_style: >-
+  {{ (pg_wal.s3_uri_style | trim | lower) if (pg_wal is mapping and pg_wal.s3_uri_style is defined
+     and pg_wal.s3_uri_style is string and (pg_wal.s3_uri_style | trim | length > 0)) else 'path' }}
+pg_wal_s3_verify_tls: >-
+  {{ pg_wal.s3_verify_tls if (pg_wal is mapping and pg_wal.s3_verify_tls is defined
+     and pg_wal.s3_verify_tls is boolean) else true }}
+pg_wal_s3_key_prefix: >-
+  {%- if pg_wal is mapping and pg_wal.s3_key_prefix is defined and pg_wal.s3_key_prefix is string
+         and (pg_wal.s3_key_prefix | trim | regex_replace('^/+|/+$', '') | length > 0) -%}
+  {{ pg_wal.s3_key_prefix | trim | regex_replace('^/+|/+$', '') }}
+  {%- elif pg_wal_restic_s3_parts.prefix | length > 0
+           and (pg_wal is not mapping or (pg_wal.s3_bucket | default('', true) | string | trim | length == 0)) -%}
+  {{ pg_wal_restic_s3_parts.prefix ~ '/' ~ (server_name | default(inventory_hostname)) ~ '/pg-wal' }}
+  {%- else -%}
+  {{ (server_name | default(inventory_hostname)) ~ '/pg-wal' }}
+  {%- endif -%}
+pg_wal_rotate_days: >-
+  {{ pg_wal.rotate_days | int if (pg_wal is mapping and pg_wal.rotate_days is defined and pg_wal.rotate_days is not boolean
+     and (pg_wal.rotate_days | string) is match('^[0-9]+$')) else 14 }}
+pg_wal_archive_timeout: >-
+  {{ pg_wal.archive_timeout | int if (pg_wal is mapping and pg_wal.archive_timeout is defined and pg_wal.archive_timeout is not boolean
+     and (pg_wal.archive_timeout | string) is match('^[0-9]+$')) else 300 }}
+pg_wal_backup_time: >-
+  {{ (pg_wal.backup_time | trim) if (pg_wal is mapping and pg_wal.backup_time is defined
+     and pg_wal.backup_time is string and (pg_wal.backup_time | trim | length > 0)) else '03:30' }}
+pg_wal_process_max: >-
+  {{ pg_wal.process_max | int if (pg_wal is mapping and pg_wal.process_max is defined and pg_wal.process_max is not boolean
+     and (pg_wal.process_max | string) is match('^[0-9]+$')) else 2 }}
+pg_wal_lag_alert_minutes: >-
+  {{ pg_wal.wal_lag_alert_minutes | int if (pg_wal is mapping and pg_wal.wal_lag_alert_minutes is defined and pg_wal.wal_lag_alert_minutes is not boolean
+     and (pg_wal.wal_lag_alert_minutes | string) is match('^[0-9]+$')) else 30 }}
+pg_wal_queue_alert_mb: >-
+  {{ pg_wal.wal_queue_alert_mb | int if (pg_wal is mapping and pg_wal.wal_queue_alert_mb is defined and pg_wal.wal_queue_alert_mb is not boolean
+     and (pg_wal.wal_queue_alert_mb | string) is match('^[0-9]+$')) else 1024 }}
+pg_wal_backup_max_age_hours: >-
+  {{ pg_wal.backup_max_age_hours | int if (pg_wal is mapping and pg_wal.backup_max_age_hours is defined and pg_wal.backup_max_age_hours is not boolean
+     and (pg_wal.backup_max_age_hours | string) is match('^[0-9]+$')) else 36 }}

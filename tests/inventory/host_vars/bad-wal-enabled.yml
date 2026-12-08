@@ -1,0 +1,5 @@
+expect_error: "pg_wal.enabled"
+pg_wal:
+  enabled: "yes"
+projects:
+  site: {net: 5, devs: [ivan]}

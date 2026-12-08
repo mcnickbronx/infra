@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Управляется Ansible (роль wal, docs/wal.md).
+# Базовый бэкап кластера Postgres в S3 (pgBackRest):
+#   • при смене 14-дневного UTC-периода (или при первом запуске): stanza-create в новой папке,
+#     атомарное переключение /var/lib/infra-wal/current-period и full-бэкап (0 секунд дыры в WAL);
+#   • внутри периода: по воскресеньям или с --full — full, в остальные дни — diff.
+# В S3 сервер ничего не удаляет (Object Lock COMPLIANCE; старые папки убирает Lifecycle бакета).
+# Использование: infra-wal-backup [--full]
+set -Eeuo pipefail
+
+FORCE_FULL=""
+case ${1:-} in
+  "") ;;
+  --full) FORCE_FULL=1 ;;
+  *) echo "Использование: infra-wal-backup [--full]" >&2; exit 2 ;;
+esac
+
+CONFIG=${INFRA_WAL_CONFIG:-/etc/infra-wal/config.json}
+STATE=${INFRA_WAL_STATE:-/var/lib/infra-wal}
+LOCK=${INFRA_WAL_LOCK:-/run/infra-wal.lock}
+
+[ -r "$CONFIG" ] || { echo "infra-wal-backup: WAL-архивирование не настроено ($CONFIG нет)" >&2; exit 1; }
+
+exec 9>"$LOCK"
+flock -n 9 || { echo "infra-wal-backup: уже выполняется другой WAL-бэкап" >&2; exit 1; }
+
+PREFIX=$(jq -r '.s3_key_prefix' "$CONFIG")
+ROTATE_DAYS=$(jq -r '.rotate_days' "$CONFIG")
+
+NOW=${INFRA_WAL_NOW:-$(date -u +%s)}
+read -r TARGET_PERIOD DOW < <(python3 -c '
+import datetime, sys
+epoch, days = int(sys.argv[1]), int(sys.argv[2])
+dt = datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc)
+start = (epoch // 86400 // days) * days * 86400
+period = datetime.datetime.fromtimestamp(start, datetime.timezone.utc).strftime("%Y-%m-%d")
+print(period, dt.isoweekday())
+' "$NOW" "$ROTATE_DAYS")
+
+ACTIVE_PERIOD=""
+if [ -s "$STATE/current-period" ]; then
+  IFS= read -r ACTIVE_PERIOD < "$STATE/current-period" || true
+fi
+
+pgbr() {
+  runuser -u postgres -- pgbackrest --stanza=main --repo1-path="/$PREFIX/$TARGET_PERIOD" "$@"
+}
+
+TYPE="diff"
+if [ "$TARGET_PERIOD" != "$ACTIVE_PERIOD" ]; then
+  echo "=== Новый период WAL-архива: $TARGET_PERIOD (был: ${ACTIVE_PERIOD:-нет})"
+  if ! pgbr stanza-create; then
+    printf '%s %s stanza-create\n' "$(date '+%F %H:%M')" "$TARGET_PERIOD" > "$STATE/backup-failed"
+    infra-log "WAL-бэкап (stanza-create, период $TARGET_PERIOD): ошибка — journalctl -u infra-wal-backup"
+    exit 1
+  fi
+  # Переключаем current-period ДО старта full-бэкапа, чтобы WAL, сгенерированные во время
+  # бэкапа, легли уже в новый период и обеспечили консистентность цепочки.
+  tmp="$STATE/current-period.tmp.$$"
+  runuser -u postgres -- bash -c 'printf "%s\n" "$1" > "$2" && mv "$2" "$3"' _ \
+    "$TARGET_PERIOD" "$tmp" "$STATE/current-period"
+  TYPE=full
+elif [ -n "$FORCE_FULL" ] || [ "$DOW" = 7 ]; then
+  TYPE=full
+fi
+
+echo "=== WAL-бэкап ($TYPE), период $TARGET_PERIOD"
+if pgbr backup --type="$TYPE"; then
+  rm -f "$STATE/backup-failed"
+  printf '%s %s %s\n' "$(date '+%F %H:%M')" "$TARGET_PERIOD" "$TYPE" > "$STATE/backup-last-ok"
+  infra-log "WAL-бэкап ($TYPE, период $TARGET_PERIOD): готово"
+else
+  rc=$?
+  printf '%s %s %s\n' "$(date '+%F %H:%M')" "$TARGET_PERIOD" "$TYPE" > "$STATE/backup-failed"
+  infra-log "WAL-бэкап ($TYPE, период $TARGET_PERIOD): ошибка — journalctl -u infra-wal-backup"
+  exit "$rc"
+fi

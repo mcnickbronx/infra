@@ -1,0 +1,90 @@
+# Проверки описания WAL-архивирования Postgres (pg_wal: в server.yml, docs/wal.md).
+# Только статика — без сети и диска, чтобы работало в tests/render.yml и tests/invalid.yml.
+
+- name: pg_wal в server.yml — словарь с известными ключами
+  vars:
+    known:
+      - enabled
+      - s3_endpoint
+      - s3_bucket
+      - s3_region
+      - s3_uri_style
+      - s3_verify_tls
+      - s3_key_prefix
+      - rotate_days
+      - archive_timeout
+      - backup_time
+      - process_max
+      - wal_lag_alert_minutes
+      - wal_queue_alert_mb
+      - backup_max_age_hours
+    extra: "{{ (pg_wal | list | difference(known)) if pg_wal is mapping else [] }}"
+  ansible.builtin.assert:
+    that:
+      - pg_wal is mapping
+      - extra | length == 0
+    fail_msg: >-
+      pg_wal в {{ infra_dir }}/server.yml: {{ ('неизвестные ключи ' ~ extra | string ~ ' — известные: ' ~ known | join(', '))
+      if pg_wal is mapping else 'должен быть словарём (enabled, s3_endpoint, s3_bucket, rotate_days, archive_timeout, backup_time…)' }}
+    quiet: true
+
+- name: pg_wal.enabled — true или false
+  ansible.builtin.assert:
+    that: pg_wal.enabled is not defined or pg_wal.enabled is boolean
+    fail_msg: "pg_wal.enabled в {{ infra_dir }}/server.yml — true или false, без кавычек"
+    quiet: true
+
+- name: При включённом pg_wal заданы S3 endpoint, bucket и ключи доступа
+  vars:
+    endpoint_re: '^[a-zA-Z0-9.-]+(:[0-9]{1,5})?\Z'
+    bucket_re: '^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\Z'
+    region_re: '^[a-z0-9][a-z0-9-]{0,31}\Z'
+    prefix_re: '^[a-zA-Z0-9._/-]+\Z'
+  ansible.builtin.assert:
+    that:
+      - pg_wal_s3_endpoint | length > 0
+      - pg_wal_s3_endpoint is match(endpoint_re)
+      - pg_wal_s3_endpoint | lower is not search('замените|(^|\.)example\.(com|org|net)\Z')
+      - pg_wal_s3_bucket | length > 0
+      - pg_wal_s3_bucket is match(bucket_re)
+      - pg_wal_s3_region is match(region_re)
+      - pg_wal_s3_uri_style in ['path', 'host']
+      - pg_wal.s3_verify_tls is not defined or pg_wal.s3_verify_tls is boolean
+      - pg_wal_s3_key_prefix is match(prefix_re) and '..' not in pg_wal_s3_key_prefix.split('/')
+      - pg_wal_s3_access_key | length > 0 and pg_wal_s3_secret_key | length > 0
+      - pg_wal_s3_access_key is not search('замените') and pg_wal_s3_secret_key is not search('замените')
+    fail_msg: >-
+      pg_wal в {{ infra_dir }}/server.yml: при enabled: true нужен настроенный S3 (restic_s3_repository_base
+      или pg_wal.s3_endpoint + pg_wal.s3_bucket) и ключи s3_access_key/s3_secret_key (или pg_wal_s3_*) в
+      {{ infra_dir }}/secrets.yml; s3_uri_style — path или host
+    quiet: true
+  when: pg_wal_enabled
+
+- name: Параметры расписания и порогов pg_wal в допустимых границах
+  vars:
+    time_re: '^([01][0-9]|2[0-3]):[0-5][0-9]\Z'
+  ansible.builtin.assert:
+    that:
+      - pg_wal.rotate_days is not defined or (pg_wal.rotate_days is not boolean
+        and (pg_wal.rotate_days | string) is match('^[0-9]+\Z')
+        and pg_wal.rotate_days | int >= 1 and pg_wal.rotate_days | int <= 20)
+      - pg_wal.archive_timeout is not defined or (pg_wal.archive_timeout is not boolean
+        and (pg_wal.archive_timeout | string) is match('^[0-9]+\Z')
+        and pg_wal.archive_timeout | int >= 60 and pg_wal.archive_timeout | int <= 3600)
+      - pg_wal.backup_time is not defined or (pg_wal.backup_time is string and pg_wal.backup_time | trim is match(time_re))
+      - pg_wal.process_max is not defined or (pg_wal.process_max is not boolean
+        and (pg_wal.process_max | string) is match('^[0-9]+\Z')
+        and pg_wal.process_max | int >= 1 and pg_wal.process_max | int <= 8)
+      - pg_wal.wal_lag_alert_minutes is not defined or (pg_wal.wal_lag_alert_minutes is not boolean
+        and (pg_wal.wal_lag_alert_minutes | string) is match('^[0-9]+\Z'))
+      - pg_wal.wal_queue_alert_mb is not defined or (pg_wal.wal_queue_alert_mb is not boolean
+        and (pg_wal.wal_queue_alert_mb | string) is match('^[0-9]+\Z'))
+      - pg_wal.backup_max_age_hours is not defined or (pg_wal.backup_max_age_hours is not boolean
+        and (pg_wal.backup_max_age_hours | string) is match('^[0-9]+\Z')
+        and pg_wal.backup_max_age_hours | int >= 1)
+    fail_msg: >-
+      pg_wal в {{ infra_dir }}/server.yml: rotate_days 1..20 (меньше 30 дней Object Lock),
+      archive_timeout 60..3600 с, backup_time "ЧЧ:ММ", process_max 1..8,
+      wal_lag_alert_minutes и wal_queue_alert_mb >= 0, backup_max_age_hours >= 1
+    quiet: true
+  when: pg_wal_enabled

@@ -1,0 +1,7 @@
+expect_error: "rotate_days 1..20"
+restic_s3_repository_base: "s3:https://s3.fixture.test/backups"
+pg_wal:
+  enabled: true
+  rotate_days: 35
+projects:
+  site: {net: 5, devs: [ivan]}
