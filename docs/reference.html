@@ -1,0 +1,2450 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>infra — Полная карта всех настроек</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --surface: #161d24;
+      --surface-2: #1d2630;
+      --border: #2a3644;
+      --text: #e6edf3;
+      --muted: #93a4b7;
+      --accent: #58a6ff;
+      --accent-soft: rgba(88, 166, 255, 0.14);
+      --green: #3fb950;
+      --green-soft: rgba(63, 185, 80, 0.14);
+      --amber: #d29922;
+      --amber-soft: rgba(210, 153, 34, 0.16);
+      --red: #f85149;
+      --red-soft: rgba(248, 81, 73, 0.15);
+      --purple: #bc8cff;
+      --purple-soft: rgba(188, 140, 255, 0.15);
+      --cyan: #39c5cf;
+      --cyan-soft: rgba(57, 197, 207, 0.15);
+      --code-bg: #0b1015;
+      --radius: 10px;
+    }
+    body.light {
+      --bg: #f6f8fa;
+      --surface: #ffffff;
+      --surface-2: #f0f3f6;
+      --border: #d0d7de;
+      --text: #1f2328;
+      --muted: #59636e;
+      --accent: #0969da;
+      --accent-soft: rgba(9, 105, 218, 0.10);
+      --green: #1a7f37;
+      --green-soft: rgba(26, 127, 55, 0.10);
+      --amber: #9a6700;
+      --amber-soft: rgba(154, 103, 0, 0.12);
+      --red: #cf222e;
+      --red-soft: rgba(207, 34, 46, 0.10);
+      --purple: #8250df;
+      --purple-soft: rgba(130, 80, 223, 0.10);
+      --cyan: #0e7c86;
+      --cyan-soft: rgba(14, 124, 134, 0.10);
+      --code-bg: #eff2f5;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      font-size: 14px;
+    }
+    .header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+    }
+    .header-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .title-wrap h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .title-wrap .sub {
+      color: var(--muted);
+      font-size: 12.5px;
+      margin-top: 2px;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .search-box {
+      position: relative;
+      flex: 1 1 260px;
+      max-width: 380px;
+    }
+    .search-box input {
+      width: 100%;
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13.5px;
+      outline: none;
+    }
+    .search-box input:focus { border-color: var(--accent); }
+    .btn {
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .filters-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .tab {
+      padding: 6px 11px;
+      border-radius: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tab:hover { color: var(--text); background: var(--surface-2); }
+    .tab.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    .tab .count {
+      font-size: 11px;
+      padding: 1px 6px;
+      border-radius: 99px;
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+    .tab.active .count {
+      background: var(--accent);
+      color: #fff;
+    }
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .pill {
+      padding: 4px 9px;
+      border-radius: 99px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .pill.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .main {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    .section {
+      margin-bottom: 28px;
+    }
+    .section.hidden { display: none; }
+    .section-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .section-header h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+    }
+    .section-header .desc {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 16px;
+      overflow: hidden;
+    }
+    .card-head {
+      padding: 11px 16px;
+      background: var(--surface-2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .card-head h3 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+    }
+    .card-head .file-tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      padding: 2px 7px;
+      border-radius: 6px;
+      background: var(--code-bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+
+    .table-wrap { overflow-x: auto; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th {
+      text-align: left;
+      padding: 8px 14px;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      white-space: nowrap;
+    }
+    td {
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr.hidden-row { display: none; }
+    tbody tr:hover { background: rgba(88, 166, 255, 0.04); }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.2px;
+      background: var(--code-bg);
+      padding: 1.5px 5px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .key-cell code {
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .val-cell code { color: var(--text); }
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 4px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 1.5px 6px;
+      border-radius: 5px;
+      white-space: nowrap;
+    }
+    .b-req { background: var(--red-soft); color: var(--red); }
+    .b-opt { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+    .b-toggle { background: var(--green-soft); color: var(--green); }
+    .b-secret { background: var(--purple-soft); color: var(--purple); }
+    .b-auto { background: var(--cyan-soft); color: var(--cyan); }
+    .b-exp { background: var(--amber-soft); color: var(--amber); }
+    .b-dep { background: var(--red-soft); color: var(--red); opacity: 0.85; }
+
+    .callout {
+      padding: 12px 16px;
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      margin-bottom: 14px;
+      font-size: 13px;
+    }
+    .callout.info { border-left: 3px solid var(--accent); }
+    .callout.warn { border-left: 3px solid var(--amber); }
+    .callout.danger { border-left: 3px solid var(--red); }
+    .callout strong { color: var(--text); }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+    .mini-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .mini-card h4 {
+      margin: 0 0 8px;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .mini-card ul {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--muted);
+    }
+    .mini-card li { margin-bottom: 5px; }
+    .mini-card li strong { color: var(--text); }
+
+    .empty-state {
+      text-align: center;
+      padding: 40px 20px;
+      color: var(--muted);
+      display: none;
+    }
+    .stats-bar {
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .note { color: var(--muted); font-size: 12px; margin-top: 3px; }
+    .section { scroll-margin-top: 130px; }
+    .mini-card ol {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--muted);
+    }
+    .mini-card ol li { margin-bottom: 5px; }
+    .mini-card ol li strong { color: var(--text); }
+    details.snippet {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface);
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    details.snippet summary {
+      padding: 10px 14px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 13.5px;
+      background: var(--surface-2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      list-style: none;
+    }
+    details.snippet summary::-webkit-details-marker { display: none; }
+    details.snippet summary::before {
+      content: "▸";
+      color: var(--accent);
+      margin-right: 8px;
+      display: inline-block;
+      transition: transform 0.15s;
+    }
+    details.snippet[open] summary::before { transform: rotate(90deg); }
+    .pre-wrap {
+      position: relative;
+      padding: 12px 14px;
+      background: var(--code-bg);
+      border-top: 1px solid var(--border);
+    }
+    .pre-wrap pre {
+      margin: 0;
+      overflow-x: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12.2px;
+      line-height: 1.5;
+      color: var(--text);
+    }
+    .copy-btn {
+      position: absolute;
+      top: 8px;
+      right: 10px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 11.5px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .copy-btn.copied { border-color: var(--green); color: var(--green); }
+    .cmd-copy {
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      cursor: pointer;
+      vertical-align: middle;
+    }
+    .cmd-copy:hover { border-color: var(--accent); color: var(--accent); }
+    .cmd-copy.copied { border-color: var(--green); color: var(--green); }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="header-inner">
+      <div class="top-row">
+        <div class="title-wrap">
+          <h1>infra — Полная карта всех настроек</h1>
+          <div class="sub">Все ключи <code>/etc/infra/server.yml</code>, <code>/etc/infra/secrets.yml</code>, параметры проектов, групп, пользователей, <code>.env</code> и <code>compose.yml</code></div>
+        </div>
+        <div class="controls">
+          <div class="search-box">
+            <input id="search" type="search" placeholder="Поиск: telegram_chat_id, rootless, docker_users, backup..." />
+          </div>
+          <button id="modeBtn" class="btn" title="Переключить между вкладками и одной страницей">Всё на одной странице</button>
+          <button id="themeBtn" class="btn" title="Переключить тему">Светлая тема</button>
+        </div>
+      </div>
+
+      <div class="filters-row">
+        <div class="tabs" id="tabs">
+          <button class="tab active" data-tab="server">1. Сервер и сеть <span class="count" data-count="server"></span></button>
+          <button class="tab" data-tab="users">2. Пользователи и права <span class="count" data-count="users"></span></button>
+          <button class="tab" data-tab="groups">3. Группы и Rootless <span class="count" data-count="groups"></span></button>
+          <button class="tab" data-tab="projects">4. Проекты <span class="count" data-count="projects"></span></button>
+          <button class="tab" data-tab="monitoring">5. Мониторинг и Telegram <span class="count" data-count="monitoring"></span></button>
+          <button class="tab" data-tab="backups">6. Бэкапы и WAL <span class="count" data-count="backups"></span></button>
+          <button class="tab" data-tab="addons">7. Почта и Туннель <span class="count" data-count="addons"></span></button>
+          <button class="tab" data-tab="secrets">8. Все секреты и Внутреннее <span class="count" data-count="secrets"></span></button>
+          <button class="tab" data-tab="toggles">9. Шпаргалка Вкл/Выкл</button>
+          <button class="tab" data-tab="commands">10. Все команды консоли <span class="count" data-count="commands"></span></button>
+          <button class="tab" data-tab="servermap">11. Карта сервера и Таймеры <span class="count" data-count="servermap"></span></button>
+          <button class="tab" data-tab="runbooks">12. Рецепты, Грабли и Шаблоны</button>
+        </div>
+        <div class="pills" id="pills">
+          <button class="pill active" data-filter="all">Все</button>
+          <button class="pill" data-filter="req">Обязательные</button>
+          <button class="pill" data-filter="toggle">Вкл / Выкл</button>
+          <button class="pill" data-filter="secret">Секреты</button>
+          <button class="pill" data-filter="auto">Авто</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <main class="main">
+    <div id="emptyState" class="empty-state">Ничего не найдено по текущему фильтру или запросу.</div>
+
+    <!-- ==================== 1. СЕРВЕР И СЕТЬ ==================== -->
+    <section class="section" data-section="server">
+      <div class="section-header">
+        <h2>1. Сервер, сеть, базовые лимиты и реестры</h2>
+        <span class="desc">Главные настройки уровня VDS в <code>/etc/infra/server.yml</code></span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Обязательные параметры сервера (без них apply не запустится)</h3>
+          <span class="file-tag">/etc/infra/server.yml</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>Формат / По умолчанию</th><th>Назначение и поведение</th></tr></thead>
+            <tbody>
+              <tr data-tags="req">
+                <td class="key-cell"><code>server_name</code><div class="badges"><span class="badge b-req">Обязательно</span></div></td>
+                <td class="val-cell"><code>^[a-z0-9][a-z0-9-]{0,62}$</code></td>
+                <td>Имя сервера: используется как имя папки копий в S3, подпись в уведомлениях Telegram и заголовке меню.</td>
+              </tr>
+              <tr data-tags="req">
+                <td class="key-cell"><code>admin_keys</code><div class="badges"><span class="badge b-req">Обязательно</span></div></td>
+                <td class="val-cell">многострочная строка SSH-ключей</td>
+                <td>Публичные SSH-ключи администратора (по ключу на строку). Синхронизируется строго (<code>exclusive: true</code>): ключи не из списка удаляются.</td>
+              </tr>
+              <tr data-tags="req">
+                <td class="key-cell"><code>admin_ips</code><div class="badges"><span class="badge b-req">Обязательно</span></div></td>
+                <td class="val-cell">список IP / CIDR (IPv4, IPv6)</td>
+                <td>Белый список IP администратора: открывает порт 22 в UFW, попадает в allowlist CrowdSec и разрешает вход в панели с <code>admin-only@file</code>. Не может быть пустым.</td>
+              </tr>
+              <tr data-tags="req">
+                <td class="key-cell"><code>acme_email</code><div class="badges"><span class="badge b-req">Обязательно</span></div></td>
+                <td class="val-cell">email (не example.com)</td>
+                <td>Контакт для Let's Encrypt в Traefik (автовыпуск и продление HTTPS-сертификатов).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>ОС, администратор, DNS и тестовый режим</h3>
+          <span class="file-tag">/etc/infra/server.yml</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>Формат / По умолчанию</th><th>Назначение и поведение</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>admin_user</code><div class="badges"><span class="badge b-opt">По умолч.</span></div></td>
+                <td class="val-cell"><code>admin</code></td>
+                <td>Логин администратора на сервере (группа <code>sudo</code> без пароля, вход только по ключу). Нельзя дублировать в <code>people</code> или в именах проектов.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>timezone</code><div class="badges"><span class="badge b-opt">По умолч.</span></div></td>
+                <td class="val-cell"><code>Europe/Moscow</code></td>
+                <td>Часовой пояс сервера и контейнеров (монтируется <code>/etc/localtime</code> через <code>base.yml</code>).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>ubuntu_version</code><div class="badges"><span class="badge b-opt">По умолч.</span></div></td>
+                <td class="val-cell"><code>"26.04"</code></td>
+                <td>Проверка версии Ubuntu перед apply. Для Ubuntu 24.04 нужно явно задать <code>"24.04"</code>.</td>
+              </tr>
+              <tr data-tags="opt toggle">
+                <td class="key-cell"><code>dns_servers</code><div class="badges"><span class="badge b-opt">По желанию</span><span class="badge b-toggle">Вкл / Выкл</span></div></td>
+                <td class="val-cell"><code>[]</code> (список IPv4/IPv6)</td>
+                <td>Свои DNS через <code>systemd-resolved</code> (например, если хостер блокирует публичные DNS). Пустой список — удаляет файл и возвращает DNS хостера.</td>
+              </tr>
+              <tr data-tags="opt toggle">
+                <td class="key-cell"><code>test_server</code><div class="badges"><span class="badge b-opt">Служебный</span><span class="badge b-toggle">Вкл / Выкл</span></div></td>
+                <td class="val-cell"><code>false</code> (bool)</td>
+                <td>Метка тестовой VDS: разрешает разрушительные тестовые сценарии (<code>tests/scenarios.yml</code>) и проверку обновления <code>tools/rollout.sh --upgrade</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Временный SSH по ссылке (динамический IP, поездки, мобильный интернет)</h3>
+          <span class="file-tag">/etc/infra/server.yml</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>Формат / По умолчанию</th><th>Назначение и поведение</th></tr></thead>
+            <tbody>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>access_link</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл</span></div></td>
+                <td class="val-cell"><code>true</code></td>
+                <td>Включает/выключает веб-страницу <code>sudo infra-access link</code>, которая открывает порт 22 текущему IP по кнопке (вход всё равно только по SSH-ключу).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>access_link_host</code><div class="badges"><span class="badge b-opt">По желанию</span></div></td>
+                <td class="val-cell"><code>""</code> (авто <code>&lt;IP&gt;.sslip.io</code>)</td>
+                <td>Свой домен для ссылки доступа (без <code>https://</code> и пути, нужна A-запись). Если пусто — автоматически <code>&lt;IP&gt;.sslip.io</code> с Let's Encrypt.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>access_link_hours</code><div class="badges"><span class="badge b-opt">По умолч.</span></div></td>
+                <td class="val-cell"><code>24</code> (1..72)</td>
+                <td>На сколько часов открывается SSH для IP после нажатия кнопки на странице доступа.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>access_max_open</code><div class="badges"><span class="badge b-opt">Внутреннее</span></div></td>
+                <td class="val-cell"><code>10</code></td>
+                <td>Максимум одновременно открытых по ссылке IP (новый вытесняет самый старый).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Traefik, Postgres, Docker и общие умолчания для проектов</h3>
+          <span class="file-tag">/etc/infra/server.yml</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>По умолчанию</th><th>Назначение и поведение</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>traefik_ratelimit_average</code></td>
+                <td class="val-cell"><code>200</code></td>
+                <td>Среднее число HTTP-запросов в секунду с одного IP (IPv6 считается по <code>/64</code>) на каждый роутер. Превышение → <code>429</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>traefik_ratelimit_burst</code></td>
+                <td class="val-cell"><code>600</code></td>
+                <td>Допустимый кратковременный всплеск запросов сверх среднего с одного IP.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>traefik_inflight_max</code></td>
+                <td class="val-cell"><code>500</code></td>
+                <td>Максимум одновременных незавершённых запросов / открытых WebSocket / SSE с одного IP на роутер.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>postgres_memory_share</code></td>
+                <td class="val-cell"><code>0.4</code></td>
+                <td>Доля RAM сервера под кеши Postgres (25% от неё → <code>shared_buffers</code>, 75% → <code>effective_cache_size</code>).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>docker_remap_web_gids</code></td>
+                <td class="val-cell"><code>[0, 33, 1000]</code></td>
+                <td>GID внутри контейнера, которым выдаётся ACL-доступ к <code>web/</code> при <code>userns-remap</code> (0=root, 33=www-data, 1000=app).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>project_default_memory</code></td>
+                <td class="val-cell"><code>2g</code></td>
+                <td>Лимит памяти по умолчанию для каждого проекта (переопределяется в проекте ключом <code>memory</code>).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>project_default_cpus</code></td>
+                <td class="val-cell">половина vCPU (min 1)</td>
+                <td>Лимит CPU по умолчанию на проект (переопределяется в проекте ключом <code>cpus</code>).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>project_default_db_conn_limit</code></td>
+                <td class="val-cell"><code>50</code></td>
+                <td>Лимит подключений к БД Postgres на роль проекта (переопределяется ключом <code>db_conn_limit</code>).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>project_default_db_statement_timeout</code></td>
+                <td class="val-cell"><code>60s</code></td>
+                <td>Макс. время одного SQL-запроса (<code>"0"</code> — без предела; переопределяется <code>db_statement_timeout</code>).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Реестры образов для автовыкладки</h3>
+          <span class="file-tag">/etc/infra/server.yml + secrets.yml</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>По умолчанию</th><th>Назначение и поведение</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>container_registries</code><div class="badges"><span class="badge b-opt">По желанию</span></div></td>
+                <td class="val-cell"><code>[{host: ghcr.io, user_key: ghcr_user, token_key: ghcr_token}]</code></td>
+                <td>Список реестров (GHCR, GitLab.com, self-hosted). Каждый элемент: <code>host</code> (домен/IP с портом, без https://), <code>user_key</code> и <code>token_key</code> — <b>только имена ключей</b> из <code>secrets.yml</code> (сами токены в <code>server.yml</code> запрещены). Если задан явно, все <code>projects.*.image</code> обязаны ссылаться на хост из этого списка.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. ПОЛЬЗОВАТЕЛИ И ПРАВА ==================== -->
+    <section class="section" data-section="users">
+      <div class="section-header">
+        <h2>2. Пользователи, SSH-доступ и права на Docker</h2>
+        <span class="desc">Кто может заходить на сервер, какие файлы видит и кто управляет контейнерами</span>
+      </div>
+
+      <div class="callout warn">
+        <strong>Важная модель безопасности:</strong> на одном сервере работает одна команда. Участники в <code>docker_users</code> фактически имеют права <strong>root</strong> (видят все проекты, пароли баз, ключи бэкапа). Для изоляции разработчиков от root используются <strong>rootless-проекты</strong> (вкладка 3).
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Настройки людей и доступа к общему Docker</h3>
+          <span class="file-tag">/etc/infra/server.yml</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>Формат / По умолчанию</th><th>Назначение и как включать/выключать</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>people.&lt;логин&gt;</code><div class="badges"><span class="badge b-opt">Словарь</span></div></td>
+                <td class="val-cell"><code>{}</code><div class="note">имя: <code>a-z0-9_-</code>, не на <code>-run</code>/<code>-dev</code></div></td>
+                <td>Каталог всех разработчиков. Аккаунт на сервере создаётся, <b>только если логин указан в <code>devs</code> хотя бы одного проекта</b>. Убрали отовсюду → при <code>apply</code> убиваются его процессы, чистится <code>crontab</code>, удаляется аккаунт и <code>/home/&lt;логин&gt;</code>.</td>
+              </tr>
+              <tr data-tags="req">
+                <td class="key-cell"><code>people.&lt;логин&gt;.key</code><div class="badges"><span class="badge b-req">Обязательно для devs</span></div></td>
+                <td class="val-cell">строка или <code>|</code> (несколько ключей)</td>
+                <td>Публичные SSH-ключи участника (<code>ssh-ed25519</code>, <code>ssh-rsa</code>, <code>ecdsa</code>, <code>sk-*</code>). Синхронизируется строго: удалённый ключ перестаёт работать сразу после <code>apply</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>people.&lt;логин&gt;.ips</code><div class="badges"><span class="badge b-opt">Список IP/подсетей</span></div></td>
+                <td class="val-cell"><code>[198.51.100.23, ...]</code></td>
+                <td>Адреса (IPv4/IPv6, CIDR), с которых участнику открыт SSH/SFTP в UFW и которые добавлены в allowlist CrowdSec. Если пусто — войти можно только через <code>access_link</code> (или с IP другого участника/офиса).</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>docker_users</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл Docker</span></div></td>
+                <td class="val-cell"><code>[]</code> (список логинов из <code>devs</code>)</td>
+                <td><strong>Включить доступ к общему Docker:</strong> добавить логин сюда → пользователь получает Linux-группу <code>docker</code> (эквивалент root).<br><strong>Выключить:</strong> убрать логин из списка и применить → группа <code>docker</code> снимается сразу (<code>append: false</code>).</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>projects.&lt;проект&gt;.devs</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл доступ к проекту</span></div></td>
+                <td class="val-cell"><code>[ivan, olga]</code></td>
+                <td><strong>Выдать доступ к проекту:</strong> добавить логин → получает группу <code>&lt;проект&gt;-dev</code> (чтение/запись <code>/srv/projects/&lt;проект&gt;/web</code>).<br><strong>Забрать:</strong> убрать логин → группа снимается; если проектов не осталось, аккаунт удаляется.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Матрица прав ролей на сервере</h3>
+          <span class="file-tag">Сравнение ролей</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Роль</th><th>Как задаётся</th><th>Файлы</th><th>Docker / Контейнеры</th><th>SSH-туннель</th><th>Права на хост</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Администратор</strong></td>
+                <td><code>admin_user</code>, <code>admin_keys</code>, <code>admin_ips</code></td>
+                <td>Всё, включая <code>/etc/infra</code></td>
+                <td>Любые (общий и rootless)</td>
+                <td>Любой</td>
+                <td>Полный <code>sudo</code> без пароля</td>
+              </tr>
+              <tr>
+                <td><strong>Доверенный разработчик</strong></td>
+                <td>В <code>people</code> + <code>projects.*.devs</code> + <code>docker_users</code></td>
+                <td>Свои проекты (но через Docker — весь хост)</td>
+                <td>Общий Docker (<code>docker</code>)</td>
+                <td>Только к <code>127.0.0.1:5432</code></td>
+                <td>Фактически <b>root</b> через Docker</td>
+              </tr>
+              <tr>
+                <td><strong>Участник rootless-проекта</strong></td>
+                <td>В <code>people</code> + <code>devs</code> проекта с <code>rootless: true / группа</code> (БЕЗ <code>docker_users</code>)</td>
+                <td>Только <code>web/</code> своих проектов</td>
+                <td>Свои контейнеры через <code>project-compose</code> (без sudo)</td>
+                <td>Только к <code>127.0.0.1:5432</code></td>
+                <td>Только пределы <code>&lt;группа&gt;-run</code> (не root)</td>
+              </tr>
+              <tr>
+                <td><strong>Разработчик (только код/SFTP)</strong></td>
+                <td>В <code>people</code> + <code>projects.*.devs</code> (без <code>docker_users</code>)</td>
+                <td>Только <code>web/</code> своих проектов; <code>/proc</code> скрыт (<code>hidepid=2</code>)</td>
+                <td>Нет (запускает админ / <code>docker_users</code>)</td>
+                <td>Только к <code>127.0.0.1:5432</code></td>
+                <td>Обычный пользователь Linux</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. ГРУППЫ И ROOTLESS ==================== -->
+    <section class="section" data-section="groups">
+      <div class="section-header">
+        <h2>3. Группы (Linux и Rootless-группы)</h2>
+        <span class="desc">В <code>infra</code> есть 3 разных механизма группировки — здесь собраны все</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="mini-card">
+          <h4>1. Группы доступа к файлам (Linux) <span class="badge b-auto">Авто</span></h4>
+          <ul>
+            <li><strong><code>devs</code></strong> — все участники всех проектов сервера. Применяет SSH-блок <code>Match Group devs</code> (проброс только к Postgres) и помечает аккаунт как управляемый плейбуком.</li>
+            <li><strong><code>&lt;проект&gt;-dev</code></strong> — создаётся для каждого проекта. Даёт <code>rwX</code> (setgid + default ACL) на <code>/srv/projects/&lt;проект&gt;/web</code>.</li>
+            <li><strong><code>docker</code></strong> — управляется списком <code>docker_users</code>.</li>
+          </ul>
+        </div>
+        <div class="mini-card">
+          <h4>2. Rootless-группы изоляции Docker <span class="badge b-exp">Экспериментально</span></h4>
+          <ul>
+            <li>Задаются ключом <code>rootless:</code> у каждого проекта в <code>server.yml</code>.</li>
+            <li><strong><code>rootless: true</code></strong> — индивидуальная группа (пользователь <code>&lt;проект&gt;-run</code>, свой Docker без root).</li>
+            <li><strong><code>rootless: &lt;имя&gt;</code></strong> (напр. <code>back</code>) — общая группа: один пользователь <code>back-run</code> и один rootless Docker на несколько проектов (~120 МБ RAM вместо ×N и общие образы).</li>
+            <li><strong>Граница защиты — группа:</strong> проекты внутри одной группы видят друг друга, но не видят сервер и другие группы.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Полное управление режимом Rootless и Rootless-группами</h3>
+          <span class="file-tag">projects.&lt;проект&gt;.rootless</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Сценарий</th><th>Что прописать в <code>server.yml</code></th><th>Что делает движок при <code>sudo infra apply</code></th></tr></thead>
+            <tbody>
+              <tr data-tags="toggle">
+                <td class="key-cell"><strong>Обычный режим (общий Docker)</strong><div class="badges"><span class="badge b-opt">По умолч.</span></div></td>
+                <td class="val-cell">не указывать <code>rootless</code> (или <code>rootless: false</code>)</td>
+                <td>Контейнеры работают в общем Docker хоста (с <code>userns-remap</code>). Адрес БД — <code>172.20.&lt;net&gt;.1</code>. Для <code>autodeploy: true</code> все <code>devs</code> обязаны быть в <code>docker_users</code>.</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><strong>Включить отдельный rootless</strong><div class="badges"><span class="badge b-toggle">Вкл</span><span class="badge b-exp">Экспериментально</span></div></td>
+                <td class="val-cell"><code>rootless: true</code></td>
+                <td>Создаёт пользователя <code>&lt;проект&gt;-run</code> и его systemd-службу <code>infra-docker</code> (без root), переносит владельцев файлов (<code>media</code>/<code>static</code>), меняет <code>DB_HOST</code> в <code>.env</code> на <code>10.199.0.1</code>, поднимает <code>project-traefik@&lt;проект&gt;</code> (проксирует labels на <code>127.0.0.1:40000+</code>). Участники запускают <code>project-compose</code> без <code>docker_users</code>.</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><strong>Объединить проекты в rootless-группу</strong><div class="badges"><span class="badge b-toggle">Группа</span><span class="badge b-exp">Экспериментально</span></div></td>
+                <td class="val-cell"><code>rootless: back</code><div class="note">формат имени: <code>^[a-z][a-z0-9_]{0,27}$</code>, не может совпадать с именем другого проекта</div></td>
+                <td>Несколько проектов с одинаковым именем группы делят одного пользователя <code>back-run</code> и один rootless Docker. Лимит <code>memory</code>/<code>cpus</code> действует на каждый проект, а на всю группу ставится их сумма (<code>user-&lt;uid&gt;.slice</code>).</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><strong>Перевести проект в другую группу</strong><div class="badges"><span class="badge b-toggle">Миграция</span></div></td>
+                <td class="val-cell">сменить <code>rootless: back</code> → <code>rootless: front</code></td>
+                <td>Движок сам скачает образ в новый Docker, остановит старый, перебьёт UID файлов контейнеров и запустит в новой группе. <em>Ограничение:</em> named volumes с данными сами не переносятся — apply остановится с подсказкой.</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><strong>Выключить rootless (вернуть в общий Docker)</strong><div class="badges"><span class="badge b-toggle">Выкл</span></div></td>
+                <td class="val-cell">убрать строку <code>rootless:</code> (или <code>rootless: false</code>)</td>
+                <td>Останавливает rootless-контейнеры, возвращает права файлов под <code>dockremap</code>, меняет <code>DB_HOST</code> обратно на шлюз сети и перезапускает в общем Docker. Если есть <code>autodeploy: true</code>, сначала добавьте участников в <code>docker_users</code>. Пользователь <code>&lt;проект&gt;-run</code> остаётся (остановлен) — удалить вручную: <code>sudo userdel -r &lt;имя&gt;-run</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><strong>Защита приватных образов в rootless</strong></td>
+                <td class="val-cell"><code>image: ghcr.io/org/app</code></td>
+                <td>При <code>rootless</code> + <code>autodeploy: true</code> обязательно задавайте <code>image</code>: без него участник мог бы прописать в <code>.env</code> чужой приватный образ, и root скачал бы его своим токеном.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <strong>Третий тип «групп» — Telegram-группа для мониторинга:</strong> её числовой ID (обычно начинается с <code>-100...</code>) вставляется в <code>/etc/infra/secrets.yml</code> → <code>telegram_chat_id</code> (подробнее во вкладке <strong>«5. Мониторинг и Telegram»</strong>).
+      </div>
+    </section>
+
+    <!-- ==================== 4. ПРОЕКТЫ ==================== -->
+    <section class="section" data-section="projects">
+      <div class="section-header">
+        <h2>4. Проекты (<code>projects.&lt;имя&gt;</code>, <code>.env</code> и <code>compose.yml</code>)</h2>
+        <span class="desc">Все допустимые ключи блока проекта в <code>server.yml</code> и настройки внутри самого проекта</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Все 15 ключей проекта в server.yml</h3>
+          <span class="file-tag">/etc/infra/server.yml → projects.&lt;имя&gt;</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>Формат / По умолчанию</th><th>Назначение</th></tr></thead>
+            <tbody>
+              <tr data-tags="req">
+                <td class="key-cell"><code>net</code><div class="badges"><span class="badge b-req">Обязательно</span></div></td>
+                <td class="val-cell"><code>1..254</code> (уникален на сервере)</td>
+                <td>Номер изолированной Docker-сети <code>proj-&lt;имя&gt;</code> (<code>172.20.&lt;net&gt;.0/24</code>, шлюз/БД: <code>172.20.&lt;net&gt;.1</code>). <strong>После создания не менять!</strong></td>
+              </tr>
+              <tr data-tags="opt toggle">
+                <td class="key-cell"><code>devs</code><div class="badges"><span class="badge b-toggle">Доступ людей</span></div></td>
+                <td class="val-cell"><code>[]</code> (список логинов из <code>people</code>)</td>
+                <td>Участники проекта (группа <code>&lt;проект&gt;-dev</code>). Доступ по SSH/SFTP к <code>/srv/projects/&lt;проект&gt;/web</code>.</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>db</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл БД</span></div></td>
+                <td class="val-cell"><code>postgres</code> (или не задавать)</td>
+                <td>Создаёт базу и роль Postgres с именем проекта, пароль <code>db_password_&lt;проект&gt;</code> и доступ только из сети проекта. Убрали строку — доступ закрывается сразу (<code>NOLOGIN</code>), сама БД не удаляется.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>db_conn_limit</code></td>
+                <td class="val-cell">из <code>project_default_db_conn_limit</code> (<code>50</code>)</td>
+                <td>Максимум одновременных подключений к Postgres у роли проекта.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>db_statement_timeout</code></td>
+                <td class="val-cell">из <code>project_default_db_statement_timeout</code> (<code>60s</code>)</td>
+                <td>Ограничение времени одного SQL-запроса (<code>"0"</code> — отключить лимит).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>memory</code></td>
+                <td class="val-cell">из <code>project_default_memory</code> (<code>2g</code>)</td>
+                <td>Лимит RAM на весь проект (systemd slice), формат: <code>512m</code>, <code>4g</code>. Применяется без перезапуска контейнеров.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>cpus</code></td>
+                <td class="val-cell">из <code>project_default_cpus</code> (½ vCPU)</td>
+                <td>Лимит CPU на весь проект (число &gt; 0, например <code>0.5</code>, <code>1.5</code>, <code>2</code>).</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>autodeploy</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл</span></div></td>
+                <td class="val-cell"><code>false</code> (bool)</td>
+                <td>Включает systemd-таймер <code>project-deploy@&lt;проект&gt;</code> (раз в 15 с проверяет реестр по <code>DEPLOY_IMAGE</code> из <code>.env</code>, гоняет сервис <code>deploy</code>, ждёт healthcheck, при сбое откатывается). Без <code>rootless</code> требует, чтобы все <code>devs</code> были в <code>docker_users</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>image</code></td>
+                <td class="val-cell"><code>host/path/repo</code> (строчными, без тега)</td>
+                <td>Разрешённый репозиторий образа для <code>autodeploy</code>, <code>project-deploy to</code> и переноса в <code>rootless</code>. Чужой образ в <code>.env</code> будет отвергнут.</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>rootless</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл / Группа</span><span class="badge b-exp">Экспериментально</span></div></td>
+                <td class="val-cell"><code>false</code> | <code>true</code> | <code>&lt;имя_группы&gt;</code></td>
+                <td>Переводит проект в отдельный Docker без root или объединяет несколько проектов в одну rootless-группу (подробно — вкладка 3).</td>
+              </tr>
+              <tr data-tags="opt toggle">
+                <td class="key-cell"><code>backup</code><div class="badges"><span class="badge b-toggle">Частые снимки</span></div></td>
+                <td class="val-cell">словарь: <code>db_every</code>, <code>files_every</code>, <code>exclude</code>, <code>keep_recent</code></td>
+                <td>Тонкая настройка частых снимков проекта (раз в 1/5/15/30/60 мин сразу в S3), исключений restic и глубины хранения (подробно — вкладка 6). Нельзя смешивать с <code>backup_hourly</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>backup_hourly</code> / <code>backup_every</code><div class="badges"><span class="badge b-opt">Совместимость</span></div></td>
+                <td class="val-cell"><code>db</code> | <code>all</code> и <code>1|5|15|30|60</code></td>
+                <td>Прежний формат частых снимков (работает, но новый блок <code>backup:</code> гибче).</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>mail</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл почты</span></div></td>
+                <td class="val-cell">словарь: <code>from</code>, <code>domains</code></td>
+                <td>Разрешает проекту отправку транзакционных писем через локальный Postfix (требует <code>mail.enabled: true</code>; подробно — вкладка 7).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>domains</code><div class="badges"><span class="badge b-opt">Справочно</span></div></td>
+                <td class="val-cell">список доменов</td>
+                <td>Допустимый справочный ключ в описании проекта; реальная маршрутизация и SSL задаются в <code>compose.yml</code> через labels Traefik.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Настройки внутри самого проекта (<code>web/.env</code> и <code>web/compose.yml</code>)</h3>
+          <span class="file-tag">/srv/projects/&lt;проект&gt;/web/</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Где / Параметр</th><th>Как задаётся</th><th>Назначение</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>DEPLOY_IMAGE</code> (в <code>.env</code>)</td>
+                <td class="val-cell"><code>ghcr.io/org/shop:main</code></td>
+                <td>Какой образ и тег отслеживает автовыкладка (<code>project-deploy</code>). Меняется вручную или командой <code>project-deploy &lt;проект&gt; to &lt;тег&gt;</code>.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>DB_HOST</code>, <code>DB_PORT</code>, <code>DB_NAME</code>, <code>DB_USER</code>, <code>DB_PASSWORD</code></td>
+                <td class="val-cell"><code>sudo project-db-env &lt;проект&gt; [PREFIX_]</code></td>
+                <td>Автоматически прописывает реквизиты Postgres в <code>.env</code> без вывода пароля на экран (с опциональной приставкой, напр. <code>DEV_</code>).</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>EMAIL_BACKEND</code>, <code>EMAIL_HOST</code>, <code>EMAIL_PORT</code>, <code>EMAIL_HOST_USER</code>, <code>EMAIL_HOST_PASSWORD</code>, <code>DEFAULT_FROM_EMAIL</code></td>
+                <td class="val-cell"><code>sudo project-mail-env &lt;проект&gt; [PREFIX_]</code></td>
+                <td>Автоматически прописывает SMTP-доступы к локальному Postfix (порт 587) в <code>.env</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>extends: /srv/infra/compose/base.yml</code></td>
+                <td class="val-cell"><code>service: hardened-strict</code> или <code>hardened</code></td>
+                <td>Подключает лимиты проекта (slice), 512 pids, 65536 open files, таймзону и сброс Linux capabilities (<code>strict</code> — сбросить всё, для Node/Python/Go; <code>hardened</code> — для nginx/php-fpm).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell">Traefik labels (в <code>compose.yml</code>)</td>
+                <td class="val-cell"><code>traefik.enable=true</code>, <code>Host(...)</code>, <code>middlewares=...</code></td>
+                <td>Домены и HTTPS. Готовые middlewares: <code>admin-only@file</code> (только <code>admin_ips</code>) и <code>login-ratelimit@file</code> (10 req/min на форму входа). Базовые <code>security-headers</code>, <code>compress</code> и анти-флуд уже включены на всём 443.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell">Именование томов (<code>volumes:</code>)</td>
+                <td class="val-cell">без явного <code>name:</code> → <code>&lt;проект&gt;_&lt;ключ&gt;</code></td>
+                <td>Только тома с префиксом <code>&lt;проект&gt;_</code> попадают в бэкап restic; иначе ночной бэкап и health-check ругаются на «том вне бэкапа».</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 5. МОНИТОРИНГ И TELEGRAM ==================== -->
+    <section class="section" data-section="monitoring">
+      <div class="section-header">
+        <h2>5. Мониторинг, пороги алертов и Telegram</h2>
+        <span class="desc">Куда вставлять ID Telegram-группы/чата, как настроить прокси и какие проверки работают каждые 10 минут</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Подключение Telegram и прокси (куда вставлять токен бота и ID группы/чата)</h3>
+          <span class="file-tag">/etc/infra/secrets.yml (sudo infra edit secrets)</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>Формат</th><th>Назначение</th></tr></thead>
+            <tbody>
+              <tr data-tags="secret toggle">
+                <td class="key-cell"><code>telegram_bot_token</code><div class="badges"><span class="badge b-secret">Секрет</span><span class="badge b-toggle">Вкл / Выкл TG</span></div></td>
+                <td class="val-cell"><code>"123456:ABC-..."</code> (от @BotFather)</td>
+                <td>Токен Telegram-бота. Если пусто — уведомления в Telegram выключены.</td>
+              </tr>
+              <tr data-tags="secret">
+                <td class="key-cell"><code>telegram_chat_id</code><div class="badges"><span class="badge b-secret">Секрет</span></div></td>
+                <td class="val-cell"><code>"-1001234567890"</code> или через запятую</td>
+                <td><strong>Сюда вставляется ID чата или Telegram-группы мониторинга</strong> (можно несколько ID через запятую). Не знаете ID? Заполните <code>telegram_bot_token</code>, напишите боту в группу и запустите <code>sudo infra-notify --find-chat</code>.</td>
+              </tr>
+              <tr data-tags="secret opt">
+                <td class="key-cell"><code>telegram_proxy</code><div class="badges"><span class="badge b-secret">Секрет</span></div></td>
+                <td class="val-cell"><code>socks5h://user:pass@host:port</code> или <code>http://...</code></td>
+                <td>Прокси для доставки уведомлений, если доступ к Telegram API с сервера ограничен (можно указать порт из <code>tunnel</code>).</td>
+              </tr>
+              <tr data-tags="secret opt">
+                <td class="key-cell"><code>crowdsec_proxy</code><div class="badges"><span class="badge b-secret">Секрет</span></div></td>
+                <td class="val-cell"><code>http://...</code> или <code>socks5h://...</code></td>
+                <td>Прокси для обновления хаба CrowdSec, если серверу закрыт прямой доступ к нему.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Расписание сводки, пороги проверок и контроль соседних серверов</h3>
+          <span class="file-tag">/etc/infra/server.yml</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>По умолчанию</th><th>Назначение (где 0 = выключить проверку)</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>notify_summary_time</code></td>
+                <td class="val-cell"><code>"09:00"</code> (ЧЧ:ММ)</td>
+                <td>Время ежедневной утренней сводки в Telegram (статус, ошибки 5xx, баны CrowdSec за сутки).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>disk_alert_percent</code></td>
+                <td class="val-cell"><code>80</code> (%)</td>
+                <td>Алерт в Telegram при заполнении диска выше этого порога.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>backup_disk_stop_percent</code></td>
+                <td class="val-cell"><code>90</code> (%)</td>
+                <td>Критический порог: ночной бэкап останавливает локальную запись, чтобы не «положить» сервер, шлёт «КРИТИЧНО».</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>memory_alert_percent</code></td>
+                <td class="val-cell"><code>10</code> (%)</td>
+                <td>Алерт, если свободной RAM на сервере меньше этого процента.</td>
+              </tr>
+              <tr data-tags="opt toggle">
+                <td class="key-cell"><code>project_memory_alert_percent</code><div class="badges"><span class="badge b-toggle">0 = выкл</span></div></td>
+                <td class="val-cell"><code>85</code> (0..100)</td>
+                <td>Алерт, если проект занял ≥ N% от своего лимита <code>memory</code> (systemd slice).</td>
+              </tr>
+              <tr data-tags="opt toggle">
+                <td class="key-cell"><code>site_5xx_alert_count</code><div class="badges"><span class="badge b-toggle">0 = выкл</span></div></td>
+                <td class="val-cell"><code>10</code> (≥ 0)</td>
+                <td>Алерт при ≥ N ответов 5xx по одному роутеру Traefik за 10 минут.</td>
+              </tr>
+              <tr data-tags="opt toggle">
+                <td class="key-cell"><code>pg_conn_alert_percent</code><div class="badges"><span class="badge b-toggle">0 = выкл</span></div></td>
+                <td class="val-cell"><code>80</code> (0..100)</td>
+                <td>Алерт при загрузке лимита подключений Postgres (по роли проекта или всего сервера).</td>
+              </tr>
+              <tr data-tags="opt toggle">
+                <td class="key-cell"><code>pg_idle_tx_alert_minutes</code><div class="badges"><span class="badge b-toggle">0 = выкл</span></div></td>
+                <td class="val-cell"><code>5</code> (мин, ≥ 0)</td>
+                <td>Алерт при зависшей транзакции <code>idle in transaction</code> дольше N минут.</td>
+              </tr>
+              <tr data-tags="opt toggle">
+                <td class="key-cell"><code>watch_sites</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл</span></div></td>
+                <td class="val-cell"><code>[]</code> (до 10 URL <code>http(s)://...</code>)</td>
+                <td>Взаимный контроль: URL сайтов <b>другого</b> сервера. Если страница не ответила 2 раза подряд — алерт придёт с этого сервера (помогает узнать, что другой VDS лёг целиком).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>backup_healthcheck_url</code> / <code>monitor_healthcheck_url</code><div class="badges"><span class="badge b-dep">Уходит в v3.0.0</span></div></td>
+                <td class="val-cell"><code>""</code></td>
+                <td>Пинги своего экземпляра Healthchecks.io (устарели в пользу Telegram, работают до v3.0.0).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <strong>Что <code>health-check</code> проверяет сам каждые 10 минут (без доп. настройки):</strong> диск, CPU, RAM сервера и slice каждого проекта, упавшие systemd-службы, упавшие/unhealthy контейнеры, доступность всех сайтов локально (вкл. <code>back.&lt;домен&gt;/api/health</code>), всплески 5xx Traefik, подключения и зависшие транзакции Postgres, порты мимо UFW, тома вне бэкапа, срок SSL-сертификатов, ошибки автовыкладки, статус бэкапов restic и (если включены) WAL/почты/туннеля. Быстрая локальная диагностика: <code>sudo infra errors [проект] [--json]</code>.
+      </div>
+    </section>
+
+    <!-- ==================== 6. БЭКАПЫ И WAL ==================== -->
+    <section class="section" data-section="backups">
+      <div class="section-header">
+        <h2>6. Бэкапы (restic) и WAL-архивирование Postgres (PITR)</h2>
+        <span class="desc">Ночные и поминутные снимки в restic + опциональный непрерывный PITR через pgBackRest</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Глобальные и проектные настройки restic</h3>
+          <span class="file-tag">/etc/infra/server.yml + secrets.yml</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>По умолчанию</th><th>Назначение</th></tr></thead>
+            <tbody>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>restic_s3_repository_base</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл S3</span></div></td>
+                <td class="val-cell"><code>""</code> (пример: <code>s3:https://host/bucket</code>)</td>
+                <td>Включает 3-й уровень бэкапа (копия в S3 с Object Lock; сервер только дописывает, раз в 14 дней ротация папки). Требует <code>s3_access_key</code> и <code>s3_secret_key</code> в <code>secrets.yml</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>backup_keep_recent</code></td>
+                <td class="val-cell"><code>"24h"</code> (<code>""</code> или <code>&lt;N&gt;h</code>/<code>&lt;N&gt;d</code>)</td>
+                <td>Сколько локально хранить <b>все</b> частые снимки без прореживания (<code>""</code> — прореживать ночью сразу до 1 в час).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>backup_default_exclude</code></td>
+                <td class="val-cell"><code>[]</code> (список масок)</td>
+                <td>Общие маски исключений restic для всех проектов (например <code>["*.tmp", "*.log", "__pycache__"]</code>).</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>projects.&lt;p&gt;.backup.db_every</code><div class="badges"><span class="badge b-toggle">Частый дамп БД</span></div></td>
+                <td class="val-cell">не задано | <code>1</code>, <code>5</code>, <code>15</code>, <code>30</code>, <code>60</code> (мин)</td>
+                <td>Частые снимки БД Postgres (тег <code>db-only</code>, сразу уходят в S3). Требует <code>db: postgres</code>.</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>projects.&lt;p&gt;.backup.files_every</code><div class="badges"><span class="badge b-toggle">Частый бэкап файлов</span></div></td>
+                <td class="val-cell">не задано | <code>1</code>, <code>5</code>, <code>15</code>, <code>30</code>, <code>60</code> (мин)</td>
+                <td>Частые снимки папок и томов проекта (<code>media</code> и т. п., тег <code>files-only</code>, сразу в S3).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>projects.&lt;p&gt;.backup.exclude</code></td>
+                <td class="val-cell"><code>[]</code></td>
+                <td>Дополнительные маски исключений restic конкретного проекта (дополняют <code>backup_default_exclude</code>).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>projects.&lt;p&gt;.backup.keep_recent</code></td>
+                <td class="val-cell">из <code>backup_keep_recent</code></td>
+                <td>Переопределение глубины хранения всех частых снимков для конкретного проекта.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>WAL-архивирование Postgres / PITR (блок <code>pg_wal:</code> через pgBackRest)</h3>
+          <span class="file-tag">/etc/infra/server.yml → pg_wal</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>По умолчанию</th><th>Назначение</th></tr></thead>
+            <tbody>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>pg_wal.enabled</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл PITR</span></div></td>
+                <td class="val-cell"><code>false</code></td>
+                <td>Включает непрерывное архивирование WAL и full/diff копии в S3 (для баз &gt; 5–10 ГБ или отката на точную секунду). По умолчанию переиспользует S3 из <code>restic_s3_repository_base</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>pg_wal.s3_endpoint</code> / <code>s3_bucket</code></td>
+                <td class="val-cell">из <code>restic_s3_repository_base</code></td>
+                <td>Отдельный S3 endpoint и бакет (если нужно хранить WAL отдельно от restic; ключи — <code>pg_wal_s3_*</code> или <code>s3_*</code> в <code>secrets.yml</code>).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>pg_wal.s3_region</code> / <code>s3_uri_style</code> / <code>s3_verify_tls</code></td>
+                <td class="val-cell"><code>us-east-1</code> / <code>path</code> (или <code>host</code>) / <code>true</code></td>
+                <td>Параметры подключения к S3-совместимому хранилищу.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>pg_wal.s3_key_prefix</code></td>
+                <td class="val-cell"><code>&lt;server_name&gt;/pg-wal</code></td>
+                <td>Префикс папки в S3 для архива pgBackRest.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>pg_wal.rotate_days</code></td>
+                <td class="val-cell"><code>14</code> (1..20)</td>
+                <td>Период смены папки в S3 (должен быть меньше срока Object Lock, обычно 30 дней).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>pg_wal.archive_timeout</code></td>
+                <td class="val-cell"><code>300</code> (60..3600 с)</td>
+                <td>Принудительный сброс WAL-сегмента раз в N секунд (определяет максимальное окно потери при аварии).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>pg_wal.backup_time</code></td>
+                <td class="val-cell"><code>"03:30"</code> (ЧЧ:ММ)</td>
+                <td>Время запуска ночной базовой копии (full/diff).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>pg_wal.process_max</code></td>
+                <td class="val-cell"><code>2</code> (1..8)</td>
+                <td>Число параллельных потоков сжатия и загрузки в S3.</td>
+              </tr>
+              <tr data-tags="opt toggle">
+                <td class="key-cell"><code>pg_wal.wal_lag_alert_minutes</code><div class="badges"><span class="badge b-toggle">0 = выкл</span></div></td>
+                <td class="val-cell"><code>30</code> (мин)</td>
+                <td>Алерт в Telegram, если давно не было свежего архивированного WAL.</td>
+              </tr>
+              <tr data-tags="opt toggle">
+                <td class="key-cell"><code>pg_wal.wal_queue_alert_mb</code><div class="badges"><span class="badge b-toggle">0 = выкл</span></div></td>
+                <td class="val-cell"><code>1024</code> (МБ)</td>
+                <td>Алерт, если локальная очередь <code>pg_wal</code> выросла выше N МБ (например, отвалился S3).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>pg_wal.backup_max_age_hours</code></td>
+                <td class="val-cell"><code>36</code> (≥ 1 ч)</td>
+                <td>Алерт при отсутствии свежего full/diff бэкапа дольше N часов.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 7. ПОЧТА И ТУННЕЛЬ ==================== -->
+    <section class="section" data-section="addons">
+      <div class="section-header">
+        <h2>7. Опциональные модули: Почта (send-only) и SSH-туннель</h2>
+        <span class="desc">По умолчанию полностью выключены — пакеты не ставятся, пока не задано <code>enabled: true</code></span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Отправка транзакционной почты (Postfix + OpenDKIM, send-only)</h3>
+          <span class="file-tag">/etc/infra/server.yml → mail &amp; projects.&lt;p&gt;.mail</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>По умолчанию</th><th>Назначение</th></tr></thead>
+            <tbody>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>mail.enabled</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл почты</span></div></td>
+                <td class="val-cell"><code>false</code></td>
+                <td>Ставит локальный send-only Postfix + OpenDKIM. Входящий порт 25 закрыт; проекты шлют через порт 587 со своим SASL-паролем. Диагностика: <code>sudo infra-mail check</code>.</td>
+              </tr>
+              <tr data-tags="req">
+                <td class="key-cell"><code>mail.hostname</code><div class="badges"><span class="badge b-req">При mail.enabled</span></div></td>
+                <td class="val-cell">FQDN (совпадает с PTR и A)</td>
+                <td>Имя HELO/EHLO почтового сервера (например <code>mail.example.ru</code>).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>mail.dkim_selector</code></td>
+                <td class="val-cell"><code>infra</code></td>
+                <td>Селектор DKIM-записи в DNS (<code>&lt;selector&gt;._domainkey.&lt;domain&gt;</code>).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>mail.rate_limit_per_min</code></td>
+                <td class="val-cell"><code>60</code> (1..10000)</td>
+                <td>Лимит исходящих писем в минуту (защита от утечки/спама из взломанного приложения).</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>projects.&lt;p&gt;.mail.from</code><div class="badges"><span class="badge b-req">При mail у проекта</span></div></td>
+                <td class="val-cell"><code>noreply@domain.ru</code></td>
+                <td>Адрес отправителя по умолчанию (<code>DEFAULT_FROM_EMAIL</code>) и право проекта на отправку писем.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>projects.&lt;p&gt;.mail.domains</code></td>
+                <td class="val-cell"><code>[домен из from]</code></td>
+                <td>Список разрешённых доменов отправителя для проекта (обязательно включает домен из <code>from</code>; для каждого генерируется DKIM-ключ).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Исходящий постоянный SSH-туннель к внешнему шлюзу</h3>
+          <span class="file-tag">/etc/infra/server.yml → tunnel + /etc/infra/tunnel_key</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>По умолчанию</th><th>Назначение</th></tr></thead>
+            <tbody>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>tunnel.enabled</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл туннеля</span></div></td>
+                <td class="val-cell"><code>false</code></td>
+                <td>Поднимает постоянную systemd-службу <code>infra-tunnel</code> с пробросом локальных портов на внешний шлюз (прокси для Telegram/CrowdSec/API и т. п.). Требует файл приватного ключа <code>/etc/infra/tunnel_key</code> (<code>0600</code>). Проверка: <code>sudo infra-tunnel check</code>.</td>
+              </tr>
+              <tr data-tags="req">
+                <td class="key-cell"><code>tunnel.host</code><div class="badges"><span class="badge b-req">При tunnel.enabled</span></div></td>
+                <td class="val-cell">IP или домен шлюза</td>
+                <td>Адрес внешнего SSH-шлюза.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>tunnel.port</code></td>
+                <td class="val-cell"><code>22</code> (1..65535)</td>
+                <td>SSH-порт внешнего шлюза.</td>
+              </tr>
+              <tr data-tags="req">
+                <td class="key-cell"><code>tunnel.user</code><div class="badges"><span class="badge b-req">При tunnel.enabled</span></div></td>
+                <td class="val-cell">логин SSH (без шелла)</td>
+                <td>Пользователь на внешнем шлюзе (рекомендуется ограничить только пробросом портов).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>tunnel.host_key</code></td>
+                <td class="val-cell"><code>""</code> (режим <code>accept-new</code>)</td>
+                <td>Публичный ключ хоста шлюза одной строкой (жёсткий <code>known_hosts</code>).</td>
+              </tr>
+              <tr data-tags="req">
+                <td class="key-cell"><code>tunnel.forwards[]</code><div class="badges"><span class="badge b-req">Непустой список</span></div></td>
+                <td class="val-cell">элементы: <code>name</code>, <code>local_port</code>, <code>remote_host</code>, <code>remote_port</code>, <code>docker</code></td>
+                <td>
+                  Список пробросов: <code>name</code> (уникальное имя), <code>local_port</code> (1024..65535 кроме 5432/8099/8891), <code>remote_host</code> (по умолч. <code>127.0.0.1</code>), <code>remote_port</code> (1..65535), <code>docker: true/false</code> (по умолч. <code>false</code> — открывать ли этот порт контейнерам проектов через UFW / <code>infra0</code>).
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 8. СЕКРЕТЫ И ВНУТРЕННЕЕ ==================== -->
+    <section class="section" data-section="secrets">
+      <div class="section-header">
+        <h2>8. Полный список секретов (<code>secrets.yml</code>) и внутренние ключи движка</h2>
+        <span class="desc">Что нужно заполнить руками, что движок создаёт сам и какие системные умолчания лучше не трогать</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Ключи, которые заполняет администратор</h3>
+          <span class="file-tag">/etc/infra/secrets.yml (0600, только root)</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>Когда нужен</th><th>Описание</th></tr></thead>
+            <tbody>
+              <tr data-tags="secret">
+                <td class="key-cell"><code>s3_access_key</code> / <code>s3_secret_key</code><div class="badges"><span class="badge b-secret">Секрет</span></div></td>
+                <td class="val-cell">при <code>restic_s3_repository_base</code></td>
+                <td>Ключи бакета S3 (у каждого сервера свои). Используются также для <code>pg_wal</code>, если не заданы отдельные.</td>
+              </tr>
+              <tr data-tags="secret opt">
+                <td class="key-cell"><code>pg_wal_s3_access_key</code> / <code>pg_wal_s3_secret_key</code><div class="badges"><span class="badge b-secret">Секрет</span></div></td>
+                <td class="val-cell">опционально при <code>pg_wal.enabled</code></td>
+                <td>Отдельные S3-ключи для WAL-архива (если пусто — берутся <code>s3_access_key</code>/<code>s3_secret_key</code>).</td>
+              </tr>
+              <tr data-tags="secret">
+                <td class="key-cell"><code>ghcr_user</code> / <code>ghcr_token</code><div class="badges"><span class="badge b-secret">Секрет</span></div></td>
+                <td class="val-cell">при <code>autodeploy: true</code> (по умолч.)</td>
+                <td>Логин GitHub и classic-токен с правом <code>read:packages</code> для входа в <code>ghcr.io</code>.</td>
+              </tr>
+              <tr data-tags="secret opt">
+                <td class="key-cell"><code>registry_user_*</code> / <code>registry_token_*</code><div class="badges"><span class="badge b-secret">Секрет</span></div></td>
+                <td class="val-cell">при явном <code>container_registries</code></td>
+                <td>Любые плоские имена ключей, указанные в <code>user_key</code>/<code>token_key</code> в <code>server.yml</code> (для GitLab — deploy token с <code>read_registry</code>).</td>
+              </tr>
+              <tr data-tags="secret">
+                <td class="key-cell"><code>telegram_bot_token</code> / <code>telegram_chat_id</code><div class="badges"><span class="badge b-secret">Секрет</span></div></td>
+                <td class="val-cell">уведомления мониторинга</td>
+                <td>Токен бота и ID чата/группы (можно несколько через запятую).</td>
+              </tr>
+              <tr data-tags="secret opt">
+                <td class="key-cell"><code>telegram_proxy</code> / <code>crowdsec_proxy</code><div class="badges"><span class="badge b-secret">Секрет</span></div></td>
+                <td class="val-cell">если нет прямого доступа</td>
+                <td>HTTP или SOCKS5-прокси (<code>socks5h://...</code>, <code>http://...</code>).</td>
+              </tr>
+              <tr data-tags="secret opt">
+                <td class="key-cell"><code>/etc/infra/tunnel_key</code> (отдельный файл)<div class="badges"><span class="badge b-secret">Файл 0600</span></div></td>
+                <td class="val-cell">при <code>tunnel.enabled: true</code></td>
+                <td>Приватный SSH-ключ для подключения к внешнему шлюзу туннеля.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Пароли, которые движок генерирует сам (не меняет повторно)</h3>
+          <span class="file-tag">/etc/infra/secrets.yml (авто)</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>Важность</th><th>Назначение и как сменить</th></tr></thead>
+            <tbody>
+              <tr data-tags="secret auto">
+                <td class="key-cell"><code>restic_password</code><div class="badges"><span class="badge b-auto">Авто</span><span class="badge b-req">Сохранить себе!</span></div></td>
+                <td class="val-cell">Критично</td>
+                <td>Пароль шифрования всех бэкапов restic. <strong>Обязательно скопируйте в менеджер паролей</strong> — без него копии в S3 не открыть.</td>
+              </tr>
+              <tr data-tags="secret auto">
+                <td class="key-cell"><code>pg_wal_cipher_pass</code><div class="badges"><span class="badge b-auto">Авто</span><span class="badge b-req">Сохранить себе!</span></div></td>
+                <td class="val-cell">Критично (при <code>pg_wal</code>)</td>
+                <td>Пароль шифрования WAL-архива pgBackRest в S3. Тоже обязательно сохранить в менеджер паролей.</td>
+              </tr>
+              <tr data-tags="secret auto">
+                <td class="key-cell"><code>postgres_admin_password</code><div class="badges"><span class="badge b-auto">Авто</span></div></td>
+                <td class="val-cell">Админ БД</td>
+                <td>Пароль суперпользователя Postgres (логин = <code>admin_user</code>) для входа во все БД через SSH-туннель.</td>
+              </tr>
+              <tr data-tags="secret auto">
+                <td class="key-cell"><code>db_password_&lt;проект&gt;</code><div class="badges"><span class="badge b-auto">Авто</span></div></td>
+                <td class="val-cell">На проект с <code>db</code></td>
+                <td>Пароль роли базы проекта. Чтобы сменить: удалить строку → <code>sudo infra apply</code> → <code>sudo project-db-env &lt;проект&gt;</code> → пересоздать контейнеры.</td>
+              </tr>
+              <tr data-tags="secret auto">
+                <td class="key-cell"><code>mail_password_&lt;проект&gt;</code><div class="badges"><span class="badge b-auto">Авто</span></div></td>
+                <td class="val-cell">На проект с <code>mail</code></td>
+                <td>SASL-пароль отправки почты проекта. Запись в <code>.env</code>: <code>sudo project-mail-env &lt;проект&gt;</code>.</td>
+              </tr>
+              <tr data-tags="secret auto">
+                <td class="key-cell"><code>access_token</code><div class="badges"><span class="badge b-auto">Авто</span></div></td>
+                <td class="val-cell">При <code>access_link: true</code></td>
+                <td>Секрет URL ссылки доступа. Чтобы отозвать ссылку: удалить строку и сделать <code>sudo infra apply</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Версии стека и внутренние константы движка (менять обычно не нужно)</h3>
+          <span class="file-tag">group_vars/all/main.yml</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Ключ</th><th>Значение по умолч.</th><th>Примечание</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>docker_major_version</code> / <code>postgres_version</code> / <code>traefik_image</code></td>
+                <td class="val-cell"><code>29</code> / <code>17</code> / <code>traefik:v3.8</code></td>
+                <td>Закреплённые версии стека. Меняются вместе с обновлениями движка (переход на новый Postgres требует миграции кластера).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>infra_dir</code> / <code>traefik_dir</code> / <code>restic_local_repo</code></td>
+                <td class="val-cell"><code>/etc/infra</code> / <code>/srv/infra/traefik</code> / <code>/var/backups/restic</code></td>
+                <td>Системные пути хранения конфигов, Traefik и локальных бэкапов.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>docker_remap_base</code></td>
+                <td class="val-cell"><code>100000</code></td>
+                <td>Базовый UID для <code>userns-remap</code>. <strong>Не менять на работающем сервере!</strong></td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>rootless_db_ip</code> / <code>rootless_port_base</code></td>
+                <td class="val-cell"><code>10.199.0.1</code> / <code>40000</code></td>
+                <td>IP интерфейса <code>infra0</code> для доступа rootless-контейнеров к Postgres/Postfix и база локальных портов Traefik.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>access_web_port</code></td>
+                <td class="val-cell"><code>8099</code></td>
+                <td>Локальный порт страницы <code>access_link</code> на <code>127.0.0.1</code> (снаружи только через Traefik).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 9. ШПАРГАЛКА ВКЛ/ВЫКЛ ==================== -->
+    <section class="section" data-section="toggles">
+      <div class="section-header">
+        <h2>9. Быстрая шпаргалка: «Как включить / выключить что угодно»</h2>
+        <span class="desc">После любого изменения в <code>server.yml</code> или <code>secrets.yml</code> — запускайте <code>sudo infra apply</code> (или правьте сразу через <code>sudo infra edit [secrets]</code>)</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Все переключатели и команды управления</h3>
+          <span class="file-tag">Действие → Настройка</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Задача</th><th>Включить</th><th>Выключить</th></tr></thead>
+            <tbody>
+              <tr data-tags="toggle">
+                <td><strong>Доступ человека к серверу</strong></td>
+                <td>Добавить в <code>people</code> + указать в <code>projects.&lt;p&gt;.devs</code></td>
+                <td>Убрать из всех <code>devs</code> (аккаунт и IP удалятся сами)</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>Доступ человека к общему Docker (root)</strong></td>
+                <td>Добавить логин в <code>docker_users: [...]</code></td>
+                <td>Убрать логин из <code>docker_users</code></td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>Отдельный Rootless-проект</strong></td>
+                <td><code>projects.&lt;p&gt;.rootless: true</code></td>
+                <td>Убрать <code>rootless</code> (или <code>false</code>)</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>Rootless-группа на несколько проектов</strong></td>
+                <td>Одинаковое <code>rootless: &lt;группа&gt;</code> у нужных проектов</td>
+                <td>Сменить имя группы или убрать <code>rootless</code></td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>База Postgres для проекта</strong></td>
+                <td><code>projects.&lt;p&gt;.db: postgres</code> + <code>sudo project-db-env &lt;p&gt;</code></td>
+                <td>Убрать <code>db:</code> (доступ закроется сразу; данные БД сохранятся)</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>Автовыкладка проекта</strong></td>
+                <td><code>autodeploy: true</code> + <code>image: ...</code> + <code>DEPLOY_IMAGE</code> в <code>.env</code> + токен реестра в <code>secrets.yml</code></td>
+                <td><code>autodeploy: false</code> или убрать строку</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>Бэкапы в S3 (Object Lock)</strong></td>
+                <td><code>restic_s3_repository_base</code> + <code>s3_access_key</code>/<code>s3_secret_key</code></td>
+                <td>Очистить <code>restic_s3_repository_base: ""</code></td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>Частые бэкапы проекта (1–60 мин)</strong></td>
+                <td>Блок <code>backup: {db_every: 15, files_every: 60}</code> у проекта</td>
+                <td>Убрать <code>db_every</code> / <code>files_every</code> (ночные останутся)</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>WAL-архивирование Postgres (PITR)</strong></td>
+                <td><code>pg_wal: {enabled: true}</code> (+ S3)</td>
+                <td><code>pg_wal: {enabled: false}</code> или убрать блок</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>Уведомления в Telegram / группа мониторинга</strong></td>
+                <td>В <code>secrets.yml</code>: <code>telegram_bot_token</code> + <code>telegram_chat_id</code></td>
+                <td>Очистить <code>telegram_bot_token: ""</code> и <code>telegram_chat_id: ""</code></td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>Временный SSH по ссылке</strong></td>
+                <td><code>access_link: true</code> (по умолчанию вкл.)</td>
+                <td><code>access_link: false</code></td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>Исходящая почта (send-only)</strong></td>
+                <td><code>mail: {enabled: true, hostname: ...}</code> + <code>projects.&lt;p&gt;.mail</code></td>
+                <td>Убрать <code>mail:</code> у проекта или <code>mail.enabled: false</code></td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>Исходящий SSH-туннель</strong></td>
+                <td><code>tunnel: {enabled: true, ...}</code> + <code>/etc/infra/tunnel_key</code></td>
+                <td><code>tunnel: {enabled: false}</code></td>
+              </tr>
+              <tr data-tags="toggle">
+                <td><strong>Частичное применение / обход проверки IP</strong></td>
+                <td colspan="2"><code>sudo infra apply --check</code> (только diff) · <code>sudo infra apply --tags project</code> · <code>sudo infra apply -e skip_lockout_check=true</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="callout info">
+        <strong>Главные команды на сервере:</strong>
+        <code>sudo infra</code> (TUI-меню) ·
+        <code>sudo infra init</code> (первый запуск) ·
+        <code>sudo infra edit [secrets]</code> (правка + diff + apply) ·
+        <code>sudo infra status</code> (сводка) ·
+        <code>sudo infra errors [проект]</code> (диагностика) ·
+        <code>sudo infra update</code> (обновление ОС/стека) ·
+        <code>sudo infra upgrade &lt;тег&gt;</code> (обновление движка) ·
+        <code>sudo project-compose &lt;p&gt; ...</code> ·
+        <code>sudo project-deploy &lt;p&gt; to &lt;тег&gt; | rollback</code> ·
+        <code>sudo project-backup &lt;p&gt;</code> / <code>project-restore</code>.
+        Полный справочник всех консольных команд — во вкладке <strong>«10. Все команды консоли»</strong>.
+      </div>
+    </section>
+
+    <!-- ==================== 10. ВСЕ КОМАНДЫ КОНСОЛИ ==================== -->
+    <section class="section" data-section="commands">
+      <div class="section-header">
+        <h2>10. Все консольные команды <code>infra</code></h2>
+        <span class="desc">Полный список всех CLI-команд на сервере (админ, разработчик, модули, служебные) и локальных скриптов репозитория</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Главные команды управления сервером (<code>infra</code>)</h3>
+          <span class="file-tag">/usr/local/bin/infra → /opt/infra/infra</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Команда</th><th>Права / Флаги</th><th>Что делает</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra</code> / <code>sudo infra menu</code></td>
+                <td class="val-cell">root (терминал)</td>
+                <td>Интерактивное TUI-меню (<code>infra-menu</code>): статус, проекты, правка настроек/секретов, apply, обновления, журналы, диагностика, Telegram, баны CrowdSec, ссылка доступа, почта, verify, перезагрузка.</td>
+              </tr>
+              <tr data-tags="req">
+                <td class="key-cell"><code>sudo infra init</code><div class="badges"><span class="badge b-req">Новый сервер</span></div></td>
+                <td class="val-cell">root</td>
+                <td>Первичная настройка нового VDS: задаёт 4 вопроса (имя, email, SSH-ключи, IP), создаёт <code>server.yml</code> и запускает первый <code>apply</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra edit [secrets]</code></td>
+                <td class="val-cell">root</td>
+                <td>Открывает <code>server.yml</code> (или <code>secrets.yml</code> при аргументе <code>secrets</code>) в редакторе, проверяет YAML на ошибки/дубликаты, показывает diff и спрашивает «Применить?».</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra apply [--check] [-y] [...]</code></td>
+                <td class="val-cell"><code>--tags &lt;роль&gt;</code>, <code>-e skip_lockout_check=true</code></td>
+                <td>Приводит сервер к <code>server.yml</code>. Сначала показывает изменения (<code>--check</code> — только просмотр, <code>-y</code> — без подтверждения). Реальный прогон идёт службой <code>infra-apply</code> (переживает обрыв SSH).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra status</code></td>
+                <td class="val-cell">root (только чтение)</td>
+                <td>Сводка сервера на одном экране: версия движка, проекты/контейнеры/домены, статус бэкапов, WAL, почты, туннеля и вывод <code>health-check</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra errors [проект]</code></td>
+                <td class="val-cell"><code>--since 1h</code>, <code>--slow 2000</code>, <code>--lines 30</code>, <code>--json</code></td>
+                <td>Быстрая локальная диагностика: топ 5xx и медленных запросов Traefik, память slice (rootful/rootless), рестарты/OOM, трейсбеки и <code>ERROR</code> из логов контейнеров, состояние Postgres.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra update [--check] [-y]</code></td>
+                <td class="val-cell">root</td>
+                <td>Обновляет пакеты Ubuntu, Docker, Postgres, Traefik (плейбук <code>update.yml</code>); при новом ядре предлагает перезагрузку.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra upgrade &lt;версия&gt; [--check] [-y]</code></td>
+                <td class="val-cell">root</td>
+                <td>Переключает движок на указанный git-тег (проверяет подпись ключа из <code>SIGNERS</code>), обновляет <code>.venv</code>, выполняет <code>apply</code> и проверяет <code>tests/verify.yml</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra run &lt;плейбук&gt; [...]</code></td>
+                <td class="val-cell">напр. <code>tests/verify.yml</code></td>
+                <td>Запускает произвольный плейбук движка напрямую с переменными текущего сервера (для аудита и тестов).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>infra tag-signed &lt;тег&gt;</code> / <code>infra --help</code></td>
+                <td class="val-cell">служебная / справка</td>
+                <td>Проверяет криптографическую подпись git-тега по <code>SIGNERS</code>; <code>-h</code>/<code>--help</code>/<code>help</code> выводит краткую справку.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Работа с проектами, контейнерами, деплоем и <code>.env</code></h3>
+          <span class="file-tag">/usr/local/bin/project-* &amp; /etc/profile.d/projects.sh</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Команда</th><th>Кто запускает</th><th>Что делает</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>go [проект]</code></td>
+                <td class="val-cell">любой участник (<code>devs</code>)</td>
+                <td>Переходит в <code>/srv/projects/&lt;проект&gt;/web</code> (с Tab-дополнением). Без аргумента — в единственный свой проект или выводит список доступных.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>project-compose &lt;проект&gt; &lt;args...&gt;</code></td>
+                <td class="val-cell"><code>sudo</code> (обычный) / без sudo (<code>rootless</code>)</td>
+                <td>Запускает <code>docker compose</code> проекта из его папки с его <code>.env</code> (<code>up -d</code>, <code>down</code>, <code>ps</code>, <code>logs -f</code>, <code>exec</code>). Для <code>rootless</code> автоматически запускает от <code>&lt;группа&gt;-run</code> и пробрасывает порты для Traefik.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo project-deploy &lt;проект&gt;</code></td>
+                <td class="val-cell">root / таймер (15 с)</td>
+                <td>Проверяет реестр по <code>DEPLOY_IMAGE</code> в <code>.env</code> и выкатывает новый образ (с миграциями <code>deploy</code> и автооткатом при сбое).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo project-deploy &lt;проект&gt; to &lt;тег&gt; [--wait]</code></td>
+                <td class="val-cell">root</td>
+                <td>Выкладывает указанный тег/коммит образа и обновляет <code>DEPLOY_IMAGE</code> в <code>.env</code>. С <code>--wait</code> ждёт сборки в CI до 15 минут.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo project-deploy &lt;проект&gt; rollback</code></td>
+                <td class="val-cell">root</td>
+                <td>Откатывает проект на предыдущую рабочую версию образа и <code>compose.yml</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo project-deploy &lt;проект&gt; image</code></td>
+                <td class="val-cell">root</td>
+                <td>Выводит проверенный <code>DEPLOY_IMAGE</code> из <code>.env</code> без выполнения выкладки.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo project-db-env &lt;проект&gt; [PREFIX_]</code></td>
+                <td class="val-cell">root (напр. <code>DEV_</code>)</td>
+                <td>Безопасно записывает <code>DB_HOST</code>, <code>DB_PORT</code>, <code>DB_NAME</code>, <code>DB_USER</code>, <code>DB_PASSWORD</code> в <code>web/.env</code> без вывода пароля на экран.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo project-mail-env &lt;проект&gt; [PREFIX_]</code></td>
+                <td class="val-cell">root (при <code>mail.enabled</code>)</td>
+                <td>Записывает <code>EMAIL_*</code> и <code>DEFAULT_FROM_EMAIL</code> локального SMTP-релея в <code>web/.env</code>.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Бэкапы (restic), восстановление и операции с БД</h3>
+          <span class="file-tag">/usr/local/bin/project-*</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Команда</th><th>Опции</th><th>Что делает</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo project-backup &lt;проект&gt; [env-файл]</code></td>
+                <td class="val-cell"><code>--db-only</code> | <code>--files-only</code></td>
+                <td>Делает снимок одного проекта в restic (по умолчанию полный: дамп БД + папки + тома; можно только БД или только файлы).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo project-restore &lt;проект&gt; [env] [снимок]</code></td>
+                <td class="val-cell">или <code>--env PATH --snapshot ID</code></td>
+                <td>Восстанавливает один проект (файлы <code>rsync --delete</code>, тома и БД) из локального restic или из S3/другого сервера. Контейнеры должны быть остановлены.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo project-restore-check &lt;проект&gt;</code></td>
+                <td class="val-cell">root (при S3)</td>
+                <td>Скачивает последний custom-дамп проекта из S3 и проверяет его восстановление во временной изолированной БД Postgres.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo project-db-copy &lt;откуда&gt; &lt;куда&gt;</code></td>
+                <td class="val-cell"><code>--files</code> (плюс <code>media/</code> и <code>private/</code>), <code>-y</code></td>
+                <td>Копирует базу одного проекта (обычно prod) в другой (обычно <code>*_dev</code>): сначала делает страховочный снимок, очищает целевую БД, заливает дамп, прогоняет миграции <code>deploy</code> и запускает контейнеры.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo project-db-dump &lt;проект&gt;</code></td>
+                <td class="val-cell">в <code>stdout</code> (<code>pg_dump -Fc</code>)</td>
+                <td>Снимает дамп БД без остановки проекта: <code>ssh srv sudo project-db-dump shop &gt; shop.pgdump</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo project-db-empty &lt;проект&gt;</code></td>
+                <td class="val-cell">служебная</td>
+                <td>Полностью очищает схемы БД проекта и пересоздаёт <code>public</code> (вызывается внутри <code>project-restore</code> и <code>project-db-copy</code>).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Команды модулей: Доступ по ссылке, Telegram, Почта, Туннель, WAL (PITR)</h3>
+          <span class="file-tag">/usr/local/bin/infra-* &amp; /usr/local/sbin/infra-*</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Команда</th><th>Подкоманды / Аргументы</th><th>Что делает</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra-access</code></td>
+                <td class="val-cell"><code>link</code> | <code>list</code> | <code>close &lt;IP|all&gt;</code> | <code>process</code> | <code>expire</code></td>
+                <td>Показывает секретную ссылку доступа (<code>link</code>), список временно открытых IP (<code>list</code>) или досрочно закрывает их (<code>close</code>).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra-notify</code></td>
+                <td class="val-cell"><code>"текст"</code> | <code>--find-chat</code> | <code>--link URL "преф" "метка"</code></td>
+                <td>Отправляет тестовое или ручное уведомление в Telegram; <code>--find-chat</code> подсказывает <code>telegram_chat_id</code> чата или группы, куда недавно писали боту.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra-mail</code></td>
+                <td class="val-cell"><code>status</code> | <code>dns [домен]</code> | <code>check</code> | <code>test &lt;p&gt; &lt;email&gt;</code> | <code>queue [flush]</code></td>
+                <td>Управление send-only почтой: готовые DNS-записи (PTR/SPF/DKIM/DMARC), живая проверка портов/DNSBL, отправка тестового письма и управление очередью Postfix.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra-tunnel</code></td>
+                <td class="val-cell"><code>status</code> | <code>check</code> | <code>restart</code> | <code>logs [N]</code></td>
+                <td>Диагностика, проверка ключа/портов/UFW, перезапуск и логи исходящего SSH-туннеля.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>sudo infra-wal</code></td>
+                <td class="val-cell"><code>status</code> | <code>backup [--full]</code> | <code>check</code> | <code>info</code> | <code>restore-temp --target "..."</code> | <code>restore-temp-stop</code></td>
+                <td>Управление WAL-архивированием Postgres (pgBackRest): статус, внеплановый бэкап, проверка архива и запуск временного кластера PITR на нужную секунду (порт 5433) для вытаскивания данных.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Служебные утилиты сервера (для скриптов, systemd и отладки)</h3>
+          <span class="file-tag">/usr/local/bin &amp; /usr/local/sbin</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Команда</th><th>Назначение</th></tr></thead>
+            <tbody>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>infra-log "текст"</code> / <code>... | infra-log -</code></td>
+                <td>Пишет событие в журнал <code>/var/log/infra.log</code> и <code>journalctl -t infra</code>.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>project-docker-host &lt;p&gt; [user|uid|ports|db_host]</code></td>
+                <td>Возвращает <code>DOCKER_HOST</code> (пусто для общего Docker), пользователя <code>-run</code>, базу портов или адрес БД для rootless-проекта.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>project-rootless-files &lt;p&gt; to-rootless|to-rootful [user]</code></td>
+                <td>Переводит UID/GID файлов контейнеров между <code>dockremap</code> и rootless subuid (при смене режима).</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>project-traefik [--watch] &lt;проект&gt;</code></td>
+                <td>Генерирует динамические маршруты Traefik для контейнеров rootless-проекта.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>ufw-sync-whitelist [--check] &lt;json&gt;</code> / <code>crowdsec-sync-allowlist</code> / <code>infra-tunnel-sync-ufw</code></td>
+                <td>Синхронизация белых списков UFW, allowlist CrowdSec и правил портов туннеля.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>backup-s3-copy</code> / <code>infra-wal-archive</code> / <code>infra-wal-backup</code></td>
+                <td>Загрузка снимков restic и WAL/базовых копий pgBackRest в S3 (запускаются таймерами и Postgres).</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>/opt/infra/install.sh</code></td>
+                <td>Ставит/обновляет <code>/opt/infra/.venv</code>, коллекции Ansible, команду <code>infra</code> и заготовку <code>/etc/infra/secrets.yml</code> (существующие конфиги не трогает).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Локальные команды на вашем компьютере (из репозитория <code>infra</code>)</h3>
+          <span class="file-tag">Makefile &amp; tools/</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Команда</th><th>Назначение</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>tools/fetch-backups.sh admin@&lt;сервер&gt; [папка]</code></td>
+                <td>Уровень 2 бэкапов (раз в неделю): забирает с сервера только новые файлы restic в <code>~/backups/&lt;сервер&gt;</code>, ничего не удаляя у вас.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>make venv</code> / <code>make check</code> (<code>tools/check.sh</code>)</td>
+                <td>Создаёт локальный <code>.venv</code> и прогоняет все линтеры, тесты скриптов и golden-шаблоны (как в CI, без серверов).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>tools/rollout.sh admin@&lt;сервер&gt; [--scenarios | --upgrade vX.Y.Z]</code></td>
+                <td>Раскатка рабочей копии движка на сервер с проверкой идемпотентности и <code>tests/verify.yml</code>; <code>--scenarios</code> (или <code>make test-vds TEST_VDS=...</code>) и <code>--upgrade</code> работают только при <code>test_server: true</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>tools/release.sh &lt;X.Y.Z&gt; "заголовок"</code></td>
+                <td>Выпуск новой версии движка: проверки, обновление <code>CHANGELOG.md</code>, коммит и подписанный git-тег.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 11. КАРТА СЕРВЕРА И ТАЙМЕРЫ ==================== -->
+    <section class="section" data-section="servermap">
+      <div class="section-header">
+        <h2>11. Карта сервера: что где лежит, порты, таймеры и ручные правки</h2>
+        <span class="desc">Файловая структура VDS, сетевая схема, всё что крутится само и куда безопасно писать свои конфиги</span>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Карта файлов и каталогов на сервере</h3>
+          <span class="file-tag">Файловая система VDS</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Путь</th><th>Кто владеет / Кто пишет</th><th>Что там лежит</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>/opt/infra</code></td>
+                <td class="val-cell">root (git / движок)</td>
+                <td>Код движка, его <code>.venv</code> с Ansible, коллекции и <code>server.yml.example</code>. Руками не правится.</td>
+              </tr>
+              <tr data-tags="req secret">
+                <td class="key-cell"><code>/etc/infra/server.yml</code> · <code>secrets.yml</code> · <code>tunnel_key</code></td>
+                <td class="val-cell">только <code>root</code> (<code>0600</code>)</td>
+                <td>Все настройки и пароли сервера. Попадает в ночной снимок <code>system</code> restic.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>/srv/projects/&lt;проект&gt;/web/</code></td>
+                <td class="val-cell"><code>root:&lt;проект&gt;-dev</code> (<code>2770</code> + ACL)</td>
+                <td>Код, <code>compose.yml</code> и <code>.env</code> проекта. Смонтировано с <code>nosuid,nodev</code>; корень <code>/srv/projects</code> — <code>0711</code> (список проектов скрыт).</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>/srv/infra/traefik/</code> · <code>/srv/infra/compose/base.yml</code></td>
+                <td class="val-cell">Ansible</td>
+                <td>Конфиг, SSL-сертификаты (<code>acme.json</code>), access-логи и <code>dynamic/</code> Traefik; общий шаблон <code>base.yml</code> для всех compose.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>/var/backups/restic</code> · <code>/etc/restic/</code></td>
+                <td class="val-cell">root</td>
+                <td>Локальный репозиторий бэкапов (уровень 1), <code>projects.json</code>, <code>env</code> и <code>s3-env</code>.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>/var/log/infra.log</code> · <code>/var/log/sysstat/</code></td>
+                <td class="val-cell">root:adm / sysstat</td>
+                <td>Журнал всех событий сервера (хранится 2 года, входит в бэкап; копия в <code>journalctl -t infra</code>) и история нагрузки <code>sar</code> за 28 дней.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>/var/lib/infra/</code> · <code>/var/lib/project-deploy/</code></td>
+                <td class="val-cell">root</td>
+                <td>Снимок последнего <code>apply</code>, <code>last-run.log</code>; состояние автовыкладок (<code>current</code>, <code>previous</code>, <code>failed</code>, <code>image</code>).</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>/etc/infra-mail/</code> · <code>/etc/opendkim/keys/</code> · <code>/etc/pgbackrest/</code></td>
+                <td class="val-cell">root / postgres</td>
+                <td>Конфиги и ключи опциональных модулей (почта, WAL/PITR), создаются только при их включении.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Карта портов и сетей</h3>
+          <span class="file-tag">UFW / Docker / Postgres / Rootless</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Порт / Сеть</th><th>Откуда доступен</th><th>Назначение</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>80/tcp</code>, <code>443/tcp</code></td>
+                <td class="val-cell">весь мир (кроме банов CrowdSec)</td>
+                <td>Traefik: редирект 80→443, Let's Encrypt HTTP-01, все сайты, страница <code>access_link</code>.</td>
+              </tr>
+              <tr data-tags="req">
+                <td class="key-cell"><code>22/tcp</code></td>
+                <td class="val-cell">только <code>admin_ips</code> + <code>people.*.ips</code> + <code>access_link</code></td>
+                <td>SSH/SFTP только по ключам; для группы <code>devs</code> разрешён локальный форвардинг только к <code>127.0.0.1:5432</code>.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>5432/tcp</code> (Postgres 17)</td>
+                <td class="val-cell"><code>127.0.0.1</code> (SSH-туннель), <code>172.20.&lt;net&gt;.1</code>, <code>10.199.0.1</code></td>
+                <td>Нативный Postgres: каждый проект входит в свою БД только из своей подсети (или по паролю с <code>10.199.0.1</code> для rootless).</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><code>587/tcp</code> (Postfix, при <code>mail.enabled</code>)</td>
+                <td class="val-cell"><code>127.0.0.1</code>, шлюзы проектов, <code>10.199.0.1</code></td>
+                <td>Локальный send-only SMTP-релей с SASL. Входящий порт <code>25</code> закрыт.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>127.0.0.1:8099</code> · <code>127.0.0.1:40000+</code></td>
+                <td class="val-cell">только хост (Traefik)</td>
+                <td><code>8099</code> — страница ссылки доступа; <code>40000 + net*20 + n</code> — проброс портов rootless-контейнеров в Traefik (до 20 на проект).</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><code>172.20.&lt;net&gt;.0/24</code> · <code>172.24.0.0/13</code> · <code>10.199.0.1</code></td>
+                <td class="val-cell">внутренние сети</td>
+                <td><code>172.20.&lt;net&gt;.0/24</code> — изолированная сеть <code>proj-&lt;имя&gt;</code>; <code>172.24.0.0/13</code> — пул Docker по умолчанию; <code>10.199.0.1</code> — виртуальный интерфейс <code>infra0</code> для rootless.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Что работает на сервере само (расписание всех таймеров и служб)</h3>
+          <span class="file-tag">systemd timers</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Периодичность</th><th>Таймер / служба</th><th>Что делает</th></tr></thead>
+            <tbody>
+              <tr data-tags="auto">
+                <td class="key-cell"><strong>Каждые 15 секунд</strong></td>
+                <td class="val-cell"><code>project-deploy@&lt;p&gt;.timer</code></td>
+                <td>Проверяет реестр образов для проектов с <code>autodeploy: true</code>, выкладывает новый образ с откатом при сбое.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><strong>Каждые 5 минут</strong></td>
+                <td class="val-cell"><code>infra-access-expire.timer</code></td>
+                <td>Закрывает в UFW временные SSH-доступы по ссылке, срок которых истёк.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><strong>Каждые 10 минут</strong></td>
+                <td class="val-cell"><code>health-check.timer</code> · <code>sysstat-collect.timer</code></td>
+                <td>Полная проверка состояния сервера/сайтов/БД/бэкапов (шлёт новое и прошедшее в Telegram) и запись метрик <code>sar</code>.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><strong>Каждые 1–60 минут</strong></td>
+                <td class="val-cell"><code>backup-hourly.timer</code></td>
+                <td>Частые снимки БД/файлов проектов с <code>backup.db_every</code>/<code>files_every</code> + мгновенная копия в S3.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><strong>Каждый час</strong></td>
+                <td class="val-cell"><code>logrotate.timer</code></td>
+                <td>Контроль размера <code>/var/log/infra.log</code> и access-логов Traefik, чтобы поток запросов не забил диск.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><strong>Ночью (~03:00 / 03:30)</strong></td>
+                <td class="val-cell"><code>backup.timer</code> · <code>infra-wal-backup</code> · <code>unattended-upgrades</code> · <code>crowdsec-hubupdate</code></td>
+                <td>Ночной полный снимок всех проектов и <code>/etc</code> в restic + S3; базовый full/diff бэкап WAL; обновления безопасности Ubuntu; обновление правил CrowdSec.</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><strong>Утром (<code>09:00</code>)</strong></td>
+                <td class="val-cell"><code>health-check-summary.timer</code></td>
+                <td>Ежедневная сводка в Telegram (статус, 5xx по Traefik, баны CrowdSec за сутки; время — <code>notify_summary_time</code>).</td>
+              </tr>
+              <tr data-tags="auto">
+                <td class="key-cell"><strong>Воскресенье, 02:00</strong></td>
+                <td class="val-cell"><code>docker-cleanup.timer</code></td>
+                <td>Удаляет неиспользуемые Docker-образы и build cache старше 7 дней.</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><strong>Вручную раз в неделю</strong></td>
+                <td class="val-cell"><code>sudo infra update</code> · <code>tools/fetch-backups.sh</code></td>
+                <td>Обновление Docker/Postgres/Traefik/пакетов (health-check напомнит, если забыли) и забор копии бэкапов к себе (уровень 2).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Что можно менять руками (точки расширения, которые движок НЕ трогает)</h3>
+          <span class="file-tag">Правило: файл без шапки «Управляется Ansible» — ваш</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Подсистема</th><th>Куда безопасно писать своё</th><th>Что НЕ править руками (перезапишет apply)</th></tr></thead>
+            <tbody>
+              <tr data-tags="opt">
+                <td class="key-cell"><strong>PostgreSQL</strong></td>
+                <td class="val-cell"><code>/etc/postgresql/17/main/conf.d/95-*.conf</code>, <code>pg_hba.d/*.conf</code>, свои роли без метки <code>ansible-project</code></td>
+                <td><code>conf.d/90-ansible.conf</code>, <code>pg_hba.conf</code>, роли/БД проектов</td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><strong>Traefik</strong></td>
+                <td class="val-cell">Свои YAML-файлы в <code>/srv/infra/traefik/dynamic/</code> (подхватываются на лету)</td>
+                <td><code>traefik.yml</code>, <code>compose.yml</code>, <code>dynamic/middlewares.yml</code></td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><strong>UFW / CrowdSec</strong></td>
+                <td class="val-cell">Правила UFW без метки <code>ansible-wl</code> / <code>infra-tunnel</code>; свои allowlist CrowdSec (<code>cscli allowlists create ...</code>)</td>
+                <td>Правила с <code>ansible-wl</code> и allowlist <code>infra</code></td>
+              </tr>
+              <tr data-tags="opt">
+                <td class="key-cell"><strong>SSH / Система</strong></td>
+                <td class="val-cell"><code>/etc/ssh/sshd_config.d/20-*.conf</code> (без блоков <code>Match</code>), <code>apt</code>-пакеты, свой <code>cron</code>/systemd/swap/<code>logrotate.d/</code>, пользователи вне <code>devs</code></td>
+                <td><code>10-hardening.conf</code>, блок <code>ANSIBLE DEVS</code>, аккаунты в группе <code>devs</code>, <code>/etc/docker/daemon.json</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 12. РЕЦЕПТЫ, ГРАБЛИ И ШАБЛОНЫ ==================== -->
+    <section class="section" data-section="runbooks">
+      <div class="section-header">
+        <h2>12. Пошаговые рецепты, «грабли» и готовые шаблоны</h2>
+        <span class="desc">Частые сценарии администратора, критичные ограничения перед продакшеном и сворачиваемые шаблоны файлов</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="mini-card">
+          <h4>1. Новый сервер с нуля <span class="badge b-req">Старт</span></h4>
+          <ol>
+            <li>Закажите VDS с <strong>Ubuntu 26.04</strong> и SSH-ключом для <code>root</code>.</li>
+            <li>Под <code>root</code>: клон <code>/opt/infra</code>, checkout последнего подписанного тега, <code>./install.sh</code>, затем <code>infra init</code>.</li>
+            <li>Проверьте вход под <code>ssh admin@&lt;IP&gt;</code> (<code>root</code> уже закрыт).</li>
+            <li>Сразу сохраните <code>restic_password</code> из <code>/etc/infra/secrets.yml</code> в менеджер паролей!</li>
+            <li>Заполните в <code>sudo infra edit secrets</code> ключи S3 и Telegram (<code>sudo infra-notify --find-chat</code>).</li>
+          </ol>
+        </div>
+
+        <div class="mini-card">
+          <h4>2. Добавить новый проект</h4>
+          <ol>
+            <li><code>sudo infra edit</code> → добавьте блок в <code>projects:</code> (уникальный <code>net</code>, <code>devs</code>, при нужде <code>db: postgres</code>, <code>memory</code>, <code>cpus</code>, <code>autodeploy</code>, <code>image</code>) → примените.</li>
+            <li>Участник (не root!) заливает код, <code>compose.yml</code> и <code>.env</code> в <code>/srv/projects/&lt;p&gt;/web</code>.</li>
+            <li>Если есть БД: <code>sudo project-db-env &lt;p&gt;</code>; если почта: <code>sudo project-mail-env &lt;p&gt;</code>.</li>
+            <li>Запуск: <code>sudo project-compose &lt;p&gt; up -d</code> (или автовыкладка сама выкатит образ).</li>
+          </ol>
+        </div>
+
+        <div class="mini-card">
+          <h4>3. Уволить / убрать человека</h4>
+          <ol>
+            <li><code>sudo infra edit</code> → уберите логин из <code>devs</code> всех проектов (и из <code>docker_users</code> / <code>people</code>) → примените (аккаунт, сессии, crontab и IP удалятся сами).</li>
+            <li><strong>Важно:</strong> если человек знал <code>.env</code> проектов, смените пароли БД: удалите <code>db_password_&lt;p&gt;</code> в <code>sudo infra edit secrets</code> → <code>sudo project-db-env &lt;p&gt;</code> → <code>sudo project-compose &lt;p&gt; up -d --force-recreate</code>.</li>
+            <li>Если был в <code>docker_users</code> — замените также ключи S3, токены реестров и <code>access_token</code>.</li>
+          </ol>
+        </div>
+
+        <div class="mini-card">
+          <h4>4. Скопировать прод-БД на dev</h4>
+          <ol>
+            <li><code>sudo project-db-copy shop shop_dev</code> (с <code>--files</code> перенесёт и <code>media/</code> + <code>private/</code>).</li>
+            <li>Скрипт сам снимет страховочный бэкап <code>shop_dev</code>, очистит БД, зальёт свежий срез <code>shop</code> (без остановки прода), прогонит миграции <code>deploy</code> и запустит <code>shop_dev</code>.</li>
+            <li>Забрать дамп себе на ноутбук: <code>ssh admin@&lt;IP&gt; sudo project-db-dump shop &gt; shop.pgdump</code>.</li>
+          </ol>
+        </div>
+
+        <div class="mini-card">
+          <h4>5. Восстановить или перенести проект</h4>
+          <ol>
+            <li>Остановите контейнеры: <code>sudo project-compose &lt;p&gt; down</code>.</li>
+            <li>Посмотрите снимки: <code>restic</code> (из <code>/etc/restic/env</code> или <code>old-env</code> с другого сервера / S3).</li>
+            <li>Восстановите: <code>sudo project-restore &lt;p&gt; [/etc/restic/env] [ID_снимка]</code> (файлы <code>rsync --delete</code> + тома + БД).</li>
+            <li>Запустите снова: <code>sudo project-compose &lt;p&gt; up -d</code>.</li>
+          </ol>
+        </div>
+
+        <div class="mini-card">
+          <h4>6. Откатить БД на секунду (WAL / PITR)</h4>
+          <ol>
+            <li>Поднимите временный Postgres на момент до инцидента: <code>sudo infra-wal restore-temp --target "2026-12-08 14:25:00+03"</code> (порт <code>5433</code>).</li>
+            <li>Проверьте или выгрузите нужные таблицы/базу с порта <code>5433</code>.</li>
+            <li>Уберите временный кластер: <code>sudo infra-wal restore-temp-stop</code>.</li>
+          </ol>
+        </div>
+      </div>
+
+      <div class="callout danger">
+        <strong>Главные ограничения и «грабли» (чек-лист перед продакшеном):</strong>
+        <ul style="margin:6px 0 0; padding-left:18px;">
+          <li><strong><code>net</code> проекта и <code>docker_remap_base</code> нельзя менять после создания</strong> — сломаются права на файлы, подсеть и <code>pg_hba.conf</code>.</li>
+          <li><strong>Сохраняйте <code>restic_password</code> и <code>pg_wal_cipher_pass</code> в менеджере паролей</strong> — без них копии в S3 невозможно расшифровать, а движок запретит создать новый пароль поверх существующего репозитория.</li>
+          <li><strong>Имена томов в <code>compose.yml</code> — без явного <code>name:</code></strong> (должно быть <code>&lt;проект&gt;_&lt;ключ&gt;</code>), иначе том не попадёт в бэкап restic.</li>
+          <li><strong>Удалить проект из <code>server.yml</code> ≠ стереть его данные:</strong> доступ к БД закроется сразу (<code>NOLOGIN</code>), но саму БД, сеть и <code>web/</code> нужно удалять вручную (защита от случайной потери).</li>
+          <li><strong>Меняли <code>admin_ips</code> или <code>people.*.ips</code> — запускайте полный <code>apply</code> (без <code>--tags</code>)</strong>: IP прописываются сразу в UFW, CrowdSec и Traefik <code>admin-only@file</code>.</li>
+          <li><strong>Один сервер = одна команда:</strong> <code>docker_users</code> равны root. Чужих подрядчиков выносите на отдельный VDS (или изолируйте в <code>rootless</code> с явным <code>image:</code>).</li>
+          <li><strong>Ограничения <code>rootless</code>:</strong> только HTTP-роутеры Traefik (до 20 портов на проект), named volumes при переезде между rootful/rootless переносятся руками, пользователь <code>&lt;имя&gt;-run</code> после возврата удаляется руками (<code>userdel -r</code>).</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>Компактные шаблоны файлов (нажмите, чтобы раскрыть и скопировать)</h3>
+          <span class="file-tag">server.yml · compose.yml · web/.env · secrets.yml</span>
+        </div>
+        <div style="padding: 12px 14px;">
+          <details class="snippet">
+            <summary><span>Типовой <code>/etc/infra/server.yml</code> (сервер + люди + проект + rootless-группа + S3 + почта)</span><span class="badge b-opt">YAML</span></summary>
+            <div class="pre-wrap"><pre>server_name: vds-prod
+admin_keys: |
+  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... admin@laptop
+admin_ips:
+  - 203.0.113.10
+acme_email: ops@mydomain.ru
+
+people:
+  ivan:
+    key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... ivan@laptop"
+    ips: [198.51.100.23]
+  olga:
+    key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA... olga@laptop"
+    ips: [198.51.100.40]
+
+docker_users: [ivan]
+
+projects:
+  shop:
+    net: 11
+    devs: [ivan, olga]
+    db: postgres
+    memory: 4g
+    cpus: 2
+    autodeploy: true
+    image: ghcr.io/myorg/shop
+    backup:
+      db_every: 15
+      files_every: 60
+      exclude: ["*.tmp", "web/cache/**"]
+      keep_recent: "48h"
+  api_one:
+    net: 31
+    devs: [olga]
+    db: postgres
+    rootless: back       # общая rootless-группа back (без docker_users)
+    memory: 1g
+    cpus: 1
+
+restic_s3_repository_base: "s3:https://storage.yandexcloud.net/my-backups"
+notify_summary_time: "09:00"
+watch_sites: ["https://other-server.ru/"]</pre></div>
+          </details>
+
+          <details class="snippet">
+            <summary><span>Типовой <code>/srv/projects/&lt;проект&gt;/web/compose.yml</code> (с <code>base.yml</code>, Traefik, SSL, защитой админки)</span><span class="badge b-opt">Compose</span></summary>
+            <div class="pre-wrap"><pre>name: shop   # обязан совпадать с именем проекта в server.yml!
+
+services:
+  app:
+    extends: { file: /srv/infra/compose/base.yml, service: hardened-strict }
+    image: ${DEPLOY_IMAGE}
+    env_file: .env
+    volumes:
+      - media:/app/media           # станет томом shop_media -> попадёт в бэкап restic
+    networks: [proj, traefik]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=traefik"
+      - "traefik.http.routers.shop.rule=Host(`shop.ru`)"
+      - "traefik.http.services.shop.loadbalancer.server.port=8000"
+      # Защита формы входа (10 req/min с IP):
+      - "traefik.http.routers.shop-login.rule=Host(`shop.ru`) && PathPrefix(`/login`)"
+      - "traefik.http.routers.shop-login.middlewares=login-ratelimit@file"
+      # Служебная админка только с admin_ips:
+      - "traefik.http.routers.shop-admin.rule=Host(`shop.ru`) && PathPrefix(`/admin`)"
+      - "traefik.http.routers.shop-admin.middlewares=admin-only@file"
+
+  deploy:
+    extends: { file: /srv/infra/compose/base.yml, service: hardened-strict }
+    profiles: ["deploy"]
+    restart: "no"
+    image: ${DEPLOY_IMAGE}
+    env_file: .env
+    command: ["python", "manage.py", "migrate", "--noinput"]
+    networks: [proj]
+
+volumes:
+  media:                           # НЕ задавайте свой name:, иначе не попадёт в бэкап!
+
+networks:
+  proj:    { name: proj-shop, external: true }
+  traefik: { name: traefik,   external: true }</pre></div>
+          </details>
+
+          <details class="snippet">
+            <summary><span>Типовой <code>/srv/projects/&lt;проект&gt;/web/.env</code> (автовыкладка + БД + почта)</span><span class="badge b-opt">.env</span></summary>
+            <div class="pre-wrap"><pre># --- Автовыкладка (обновляется через project-deploy &lt;p&gt; to &lt;тег&gt;) ---
+DEPLOY_IMAGE=ghcr.io/myorg/shop:main
+
+# --- Приложение ---
+SECRET_KEY=свой-случайный-ключ
+ALLOWED_HOSTS=shop.ru
+
+# --- База Postgres (записывает sudo project-db-env shop; руками не вписывать) ---
+DB_HOST=172.20.11.1
+DB_PORT=5432
+DB_NAME=shop
+DB_USER=shop
+DB_PASSWORD=...
+
+# --- Локальная почта (записывает sudo project-mail-env shop при mail.enabled) ---
+EMAIL_BACKEND=django.core.mail.backends.smtp.EmailBackend
+EMAIL_HOST=172.20.11.1
+EMAIL_PORT=587
+EMAIL_HOST_USER=shop
+EMAIL_HOST_PASSWORD=...
+EMAIL_USE_TLS=False
+EMAIL_USE_SSL=False
+DEFAULT_FROM_EMAIL=noreply@shop.ru</pre></div>
+          </details>
+
+          <details class="snippet">
+            <summary><span>Ручные строки <code>/etc/infra/secrets.yml</code> (куда вставлять Telegram, S3, реестры, прокси)</span><span class="badge b-secret">secrets.yml</span></summary>
+            <div class="pre-wrap"><pre># Править через: sudo infra edit secrets
+s3_access_key: ""
+s3_secret_key: ""
+pg_wal_s3_access_key: ""
+pg_wal_s3_secret_key: ""
+ghcr_user: ""
+ghcr_token: ""
+telegram_bot_token: "123456:ABC-..."
+telegram_chat_id: "-1001234567890"   # ID группы/чата (узнать: sudo infra-notify --find-chat)
+telegram_proxy: ""                   # socks5h://user:pass@host:port или http://host:port
+crowdsec_proxy: ""
+# Ниже движок сам допишет: restic_password, postgres_admin_password, db_password_*, mail_password_*, access_token, pg_wal_cipher_pass</pre></div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const tabsEl = document.getElementById('tabs');
+    const pillsEl = document.getElementById('pills');
+    const searchEl = document.getElementById('search');
+    const modeBtn = document.getElementById('modeBtn');
+    const themeBtn = document.getElementById('themeBtn');
+    const emptyState = document.getElementById('emptyState');
+    const sections = Array.from(document.querySelectorAll('.section'));
+
+    let activeTab = 'server';
+    let showAll = false;
+    let activeFilter = 'all';
+
+    function updateCounts() {
+      sections.forEach(sec => {
+        const name = sec.dataset.section;
+        const countEl = document.querySelector(`.count[data-count="${name}"]`);
+        if (!countEl) return;
+        const rows = sec.querySelectorAll('tbody tr:not(.hidden-row)');
+        countEl.textContent = rows.length;
+      });
+    }
+
+    function applyView() {
+      const q = searchEl.value.trim().toLowerCase();
+      let totalVisibleRows = 0;
+
+      sections.forEach(sec => {
+        const rows = Array.from(sec.querySelectorAll('tbody tr'));
+        let secVisible = 0;
+
+        rows.forEach(row => {
+          const tags = (row.dataset.tags || '').split(/\s+/).filter(Boolean);
+          const matchFilter = activeFilter === 'all' || tags.includes(activeFilter);
+          const matchSearch = !q || row.textContent.toLowerCase().includes(q);
+          const visible = matchFilter && matchSearch;
+          row.classList.toggle('hidden-row', !visible);
+          if (visible) secVisible++;
+        });
+
+        // Hide cards with 0 visible rows when filtering/searching
+        sec.querySelectorAll('.card').forEach(card => {
+          const cardRows = card.querySelectorAll('tbody tr');
+          if (!cardRows.length) {
+            if (!q && activeFilter === 'all') { card.style.display = ''; return; }
+            const matched = activeFilter === 'all' && card.textContent.toLowerCase().includes(q);
+            card.style.display = matched ? '' : 'none';
+            if (matched) secVisible++;
+            return;
+          }
+          const visibleInCard = card.querySelectorAll('tbody tr:not(.hidden-row)').length;
+          card.style.display = visibleInCard > 0 ? '' : 'none';
+        });
+
+        // Search inside mini-cards / callouts for sections without tables (e.g. runbooks)
+        if (rows.length === 0 && activeFilter === 'all' && q) {
+          sec.querySelectorAll('.mini-card').forEach(mc => {
+            const matched = mc.textContent.toLowerCase().includes(q);
+            mc.style.display = matched ? '' : 'none';
+            if (matched) secVisible++;
+          });
+          if (sec.querySelector('.callout') && sec.querySelector('.callout').textContent.toLowerCase().includes(q)) {
+            secVisible++;
+          }
+        } else if (rows.length === 0) {
+          sec.querySelectorAll('.mini-card').forEach(mc => { mc.style.display = ''; });
+        }
+
+        const isActiveSection = showAll || q.length > 0 || activeFilter !== 'all' || sec.dataset.section === activeTab;
+        const shouldShowSection = isActiveSection && (secVisible > 0 || (!q && activeFilter === 'all'));
+        sec.classList.toggle('hidden', !shouldShowSection);
+        if (shouldShowSection) totalVisibleRows += secVisible;
+      });
+
+      emptyState.style.display = (totalVisibleRows === 0 && (q || activeFilter !== 'all')) ? 'block' : 'none';
+      updateCounts();
+    }
+
+    tabsEl.addEventListener('click', e => {
+      const btn = e.target.closest('.tab');
+      if (!btn) return;
+      activeTab = btn.dataset.tab;
+      tabsEl.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === btn));
+      if (showAll) {
+        const target = document.querySelector(`.section[data-section="${activeTab}"]`);
+        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      applyView();
+    });
+
+    function copyText(text, btn) {
+      const done = () => {
+        const prev = btn.textContent;
+        btn.textContent = '✓';
+        btn.classList.add('copied');
+        setTimeout(() => { btn.textContent = prev; btn.classList.remove('copied'); }, 1200);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      } else {
+        fallbackCopy(text, done);
+      }
+    }
+
+    function fallbackCopy(text, done) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); done(); } finally { document.body.removeChild(ta); }
+    }
+
+    // Кнопка «Копировать» для всех шаблонов <pre>
+    document.querySelectorAll('.pre-wrap').forEach(wrap => {
+      const pre = wrap.querySelector('pre');
+      if (!pre) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'copy-btn';
+      btn.textContent = 'Копировать';
+      btn.addEventListener('click', () => copyText(pre.textContent, btn));
+      wrap.appendChild(btn);
+    });
+
+    // Компактная кнопка копирования для команд во вкладке 10
+    document.querySelectorAll('.section[data-section="commands"] td.key-cell').forEach(cell => {
+      const code = cell.querySelector('code');
+      if (!code) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cmd-copy';
+      btn.title = 'Копировать команду';
+      btn.textContent = 'коп.';
+      btn.addEventListener('click', () => copyText(code.textContent, btn));
+      code.insertAdjacentElement('afterend', btn);
+    });
+
+    pillsEl.addEventListener('click', e => {
+      const btn = e.target.closest('.pill');
+      if (!btn) return;
+      activeFilter = btn.dataset.filter;
+      pillsEl.querySelectorAll('.pill').forEach(p => p.classList.toggle('active', p === btn));
+      applyView();
+    });
+
+    searchEl.addEventListener('input', applyView);
+
+    modeBtn.addEventListener('click', () => {
+      showAll = !showAll;
+      modeBtn.classList.toggle('active', showAll);
+      modeBtn.textContent = showAll ? 'Режим вкладок' : 'Всё на одной странице';
+      applyView();
+    });
+
+    themeBtn.addEventListener('click', () => {
+      const isLight = document.body.classList.toggle('light');
+      themeBtn.textContent = isLight ? 'Тёмная тема' : 'Светлая тема';
+    });
+
+    applyView();
+  </script>
+</body>
+</html>
