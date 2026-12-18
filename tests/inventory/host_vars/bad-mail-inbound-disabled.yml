@@ -1,0 +1,9 @@
+expect_error: "требует mail.enabled: true"
+mail:
+  enabled: false
+  inbound:
+    enabled: true
+    routes:
+      - name: prod
+        to: in@in.fixture.test
+        url: https://shop.fixture.test/webhook

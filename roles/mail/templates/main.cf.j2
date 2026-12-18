@@ -14,14 +14,20 @@ local_transport = error:local delivery is disabled
 alias_maps =
 alias_database =
 virtual_alias_maps =
+{% if mail_inbound_enabled %}
+disable_vrfy_command = yes
+relay_domains = {{ mail_inbound_domains | join(', ') }}
+relay_recipient_maps = pcre:/etc/postfix/inbound_recipients
+{% else %}
 relay_domains =
+{% endif %}
 relayhost =
 
 # Только IPv4: на VDS без настроенного PTR для IPv6 крупные почтовики режут письма.
 inet_protocols = ipv4
-{% if mail_has_rootful_projects %}
-# Есть проекты в общем Docker (172.20.<net>.0/24): порт 587 закрыт UFW снаружи,
-# порт 25 на приём выключен в master.cf, без SASL-логина отправка запрещена.
+{% if mail_has_rootful_projects or mail_inbound_enabled %}
+# Есть проекты в общем Docker (172.20.<net>.0/24) и/или включена входящая почта на порту 25:
+# порт 587 закрыт UFW снаружи (и при отсутствии rootful-проектов привязан в master.cf к localhost/infra0).
 inet_interfaces = all
 {% elif mail_has_rootless_projects %}
 # Только проекты без root: слушаем loopback и infra0, на публичном IP сокета нет.
@@ -72,7 +78,7 @@ smtpd_recipient_restrictions =
 anvil_rate_time_unit = 60s
 smtpd_client_event_limit_exceptions = 127.0.0.1
 smtpd_client_message_rate_limit = {{ mail_rate_limit_per_min }}
-message_size_limit = 10485760
+message_size_limit = {{ [10485760, (mail_inbound_max_message_mb | int) * 1048576] | max if mail_inbound_enabled else 10485760 }}
 bounce_queue_lifetime = 1d
 maximal_queue_lifetime = 2d
 notify_classes =

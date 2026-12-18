@@ -602,22 +602,45 @@ mail_menu() {
   [ -f "$MAIL_CONFIG" ] || { say "Почта выключена: включение — mail.enabled: true в server.yml"; return 0; }
   while :; do
     BACK=Назад
-    menu "Отправка почты (send-only Postfix + OpenDKIM):" \
-      check "Диагностика: службы, порты, PTR, SPF/DKIM/DMARC, DNSBL" \
-      dns   "DNS-записи: PTR, A, SPF, DKIM, DMARC" \
-      queue "Очередь Postfix" \
-      flush "Повторить отправку очереди (postqueue -f)" \
-      test  "Отправить тестовое письмо от проекта…" \
-      logs  "Журнал Postfix и OpenDKIM (последние 300 строк)" || return 0
+    local items=(
+      check "Диагностика: службы, порты, PTR, SPF/DKIM/DMARC, DNSBL"
+      dns   "DNS-записи: PTR, A, SPF, DKIM, DMARC, MX"
+      queue "Очередь Postfix"
+      flush "Повторить отправку очереди (postqueue -f)"
+      test  "Отправить тестовое письмо от проекта…"
+    )
+    if [ -f /etc/infra-mail/inbound.json ]; then
+      items+=(
+        ibtest "Входящая почта: проверить маршрут (inbound-test)…"
+        iblogs "Журнал входящей почты (infra-mail-inbound, 200 строк)"
+      )
+    fi
+    items+=(logs "Журнал Postfix и OpenDKIM (последние 300 строк)")
+    menu "Почта сервера (Postfix + OpenDKIM):" "${items[@]}" || return 0
     case $REPLY in
       check) run "sudo infra-mail check" infra-mail check ;;
       dns) run "sudo infra-mail dns" infra-mail dns ;;
       queue) run "sudo infra-mail queue" infra-mail queue ;;
       flush) run "sudo infra-mail queue flush" infra-mail queue flush ;;
       test) mail_test ;;
+      ibtest) mail_inbound_test ;;
+      iblogs) view journalctl -u infra-mail-inbound -n 200 --no-pager ;;
       logs) view journalctl -u postfix -u opendkim -n 300 --no-pager ;;
     esac
   done
+}
+
+mail_inbound_test() {
+  local items=() r to
+  for r in $(jq -r '.routes[].name' /etc/infra-mail/inbound.json 2>/dev/null); do
+    to=$(jq -r --arg r "$r" '.routes[] | select(.name == $r) | .to' /etc/infra-mail/inbound.json)
+    items+=("$r" "$to")
+  done
+  [ ${#items[@]} -gt 0 ] || { say "Нет маршрутов входящей почты в /etc/infra-mail/inbound.json"; return 0; }
+  BACK=Назад
+  menu "Какой маршрут входящей почты проверить?" "${items[@]}" || return 0
+  r=$REPLY
+  run "sudo infra-mail inbound-test $r" infra-mail inbound-test "$r"
 }
 
 mail_test() {

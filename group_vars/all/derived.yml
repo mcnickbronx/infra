@@ -147,6 +147,51 @@ mail_domains: "{{ mail_project_info.values() | map(attribute='domains') | flatte
 mail_has_rootful_projects: "{{ (mail_projects | map(attribute='key') | difference(rootless_projects) | list | length) > 0 }}"
 mail_has_rootless_projects: "{{ (mail_projects | map(attribute='key') | intersect(rootless_projects) | list | length) > 0 }}"
 
+# Входящая почта в HTTP webhook (опционально, mail.inbound.enabled: true; docs/mail.md).
+mail_inbound_cfg: "{{ mail.inbound if (mail is mapping and mail.inbound is defined and mail.inbound is mapping) else {} }}"
+mail_inbound_enabled: "{{ mail_enabled and ((mail_inbound_cfg.enabled | default(false)) is sameas true) }}"
+mail_inbound_max_message_mb: >-
+  {{ mail_inbound_cfg.max_message_mb | int if (mail_inbound_cfg.max_message_mb is defined
+     and mail_inbound_cfg.max_message_mb is not boolean
+     and (mail_inbound_cfg.max_message_mb | string) is match('^[0-9]+$')) else 20 }}
+mail_inbound_rate_limit_per_min: >-
+  {{ mail_inbound_cfg.rate_limit_per_min | int if (mail_inbound_cfg.rate_limit_per_min is defined
+     and mail_inbound_cfg.rate_limit_per_min is not boolean
+     and (mail_inbound_cfg.rate_limit_per_min | string) is match('^[0-9]+$')) else 30 }}
+mail_inbound_webhook_timeout_sec: >-
+  {{ mail_inbound_cfg.webhook_timeout_sec | int if (mail_inbound_cfg.webhook_timeout_sec is defined
+     and mail_inbound_cfg.webhook_timeout_sec is not boolean
+     and (mail_inbound_cfg.webhook_timeout_sec | string) is match('^[0-9]+$')) else 25 }}
+mail_inbound_routes: >-
+  {%- set items = [] -%}
+  {%- if mail_inbound_enabled and mail_inbound_cfg.routes is defined and mail_inbound_cfg.routes is sequence
+         and mail_inbound_cfg.routes is not string and mail_inbound_cfg.routes is not mapping -%}
+  {%-   for r in mail_inbound_cfg.routes if r is mapping -%}
+  {%-     set _ = items.append({
+            'name': (r.name | default('') | string | trim),
+            'to': (r.to | default('') | string | trim | lower),
+            'url': (r.url | default('') | string | trim),
+            'project': (r.project | default('') | string | trim),
+            'plus': (r.plus if (r.plus is defined and r.plus is boolean) else true)
+          }) -%}
+  {%-   endfor -%}
+  {%- endif -%}
+  {{ items }}
+mail_inbound_domains: >-
+  {%- set doms = [] -%}
+  {%- for r in mail_inbound_routes if '@' in r.to -%}
+  {%-   set _ = doms.append(r.to.split('@', 1)[1]) -%}
+  {%- endfor -%}
+  {{ doms | unique | sort | list }}
+mail_inbound_tls_host: >-
+  {%- if mail_inbound_cfg.tls_host is defined and mail_inbound_cfg.tls_host is string and (mail_inbound_cfg.tls_host | trim | length > 0) -%}
+  {{ mail_inbound_cfg.tls_host | trim | lower }}
+  {%- elif mail_inbound_domains | length > 0 -%}
+  {{ mail_inbound_domains[0] }}
+  {%- else -%}
+  {{ mail_hostname }}
+  {%- endif -%}
+
 # Исходящий SSH-туннель (опционально, docs/tunnel.md). Включается tunnel.enabled: true
 tunnel_enabled: "{{ (tunnel.enabled | default(false)) is sameas true if tunnel is mapping else false }}"
 tunnel_host: "{{ tunnel.host | default('') | string | trim if (tunnel is mapping and tunnel.host is defined) else '' }}"

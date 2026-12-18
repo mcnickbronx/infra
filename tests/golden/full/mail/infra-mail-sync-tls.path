@@ -1,0 +1,10 @@
+# Управляется Ansible (роль mail). Следит за обновлением Let's Encrypt сертификатов Traefik.
+[Unit]
+Description=Watch Traefik acme.json for Postfix STARTTLS certificate renewal
+
+[Path]
+PathChanged=/srv/infra/traefik/acme/acme.json
+Unit=infra-mail-sync-tls.service
+
+[Install]
+WantedBy=multi-user.target

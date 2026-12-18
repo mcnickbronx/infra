@@ -4,7 +4,7 @@
 
 - name: mail в server.yml — словарь с известными ключами
   vars:
-    known: [enabled, hostname, dkim_selector, rate_limit_per_min]
+    known: [enabled, hostname, dkim_selector, rate_limit_per_min, inbound]
     extra: "{{ (mail | list | difference(known)) if mail is mapping else [] }}"
   ansible.builtin.assert:
     that:
@@ -12,7 +12,7 @@
       - extra | length == 0
     fail_msg: >-
       mail в {{ infra_dir }}/server.yml: {{ ('неизвестные ключи ' ~ extra | string ~ ' — известные: ' ~ known | join(', '))
-      if mail is mapping else 'должен быть словарём (enabled, hostname, dkim_selector, rate_limit_per_min)' }}
+      if mail is mapping else 'должен быть словарём (enabled, hostname, dkim_selector, rate_limit_per_min, inbound)' }}
     quiet: true
 
 - name: mail.enabled — true или false
@@ -80,3 +80,98 @@
   loop: "{{ mail_projects }}"
   loop_control:
     label: "{{ item.key }}"
+
+# ---------- Входящая почта в HTTP webhook (mail.inbound) ----------
+- name: mail.inbound — словарь с известными ключами
+  vars:
+    known_inbound: [enabled, tls_host, max_message_mb, rate_limit_per_min, webhook_timeout_sec, routes]
+    ib: "{{ mail.inbound }}"
+    extra: "{{ (ib | list | difference(known_inbound)) if ib is mapping else [] }}"
+  ansible.builtin.assert:
+    that:
+      - ib is mapping
+      - extra | length == 0
+    fail_msg: >-
+      mail.inbound в {{ infra_dir }}/server.yml: {{ ('неизвестные ключи ' ~ extra | string ~ ' — известные: ' ~ known_inbound | join(', '))
+      if ib is mapping else 'должен быть словарём (enabled, tls_host, max_message_mb, rate_limit_per_min, webhook_timeout_sec, routes)' }}
+    quiet: true
+  when: mail is mapping and mail.inbound is defined
+
+- name: mail.inbound.enabled — true или false
+  ansible.builtin.assert:
+    that: mail.inbound.enabled is not defined or mail.inbound.enabled is boolean
+    fail_msg: "mail.inbound.enabled в {{ infra_dir }}/server.yml — true или false, без кавычек"
+    quiet: true
+  when: mail is mapping and mail.inbound is defined and mail.inbound is mapping
+
+- name: mail.inbound включён только при включённом mail.enabled
+  ansible.builtin.assert:
+    that: mail_enabled
+    fail_msg: "mail.inbound.enabled: true требует mail.enabled: true и mail.hostname в {{ infra_dir }}/server.yml"
+    quiet: true
+  when: mail is mapping and mail.inbound is defined and mail.inbound is mapping and (mail.inbound.enabled | default(false)) is sameas true
+
+- name: При включённом mail.inbound корректны tls_host, лимиты и непустой список routes
+  vars:
+    fqdn_re: '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+\Z'
+    ib: "{{ mail.inbound }}"
+  ansible.builtin.assert:
+    that:
+      - ib.tls_host is not defined or (ib.tls_host is string and ib.tls_host | lower is match(fqdn_re)
+        and ib.tls_host | lower is not search('замените|(^|\.)example\.(com|org|net)\Z'))
+      - ib.max_message_mb is not defined or (ib.max_message_mb is not boolean
+        and (ib.max_message_mb | string) is match('^[0-9]+\Z')
+        and ib.max_message_mb | int >= 1 and ib.max_message_mb | int <= 50)
+      - ib.rate_limit_per_min is not defined or (ib.rate_limit_per_min is not boolean
+        and (ib.rate_limit_per_min | string) is match('^[0-9]+\Z')
+        and ib.rate_limit_per_min | int >= 1 and ib.rate_limit_per_min | int <= 1000)
+      - ib.webhook_timeout_sec is not defined or (ib.webhook_timeout_sec is not boolean
+        and (ib.webhook_timeout_sec | string) is match('^[0-9]+\Z')
+        and ib.webhook_timeout_sec | int >= 5 and ib.webhook_timeout_sec | int <= 60)
+      - ib.routes is defined and ib.routes is sequence and ib.routes is not string and ib.routes is not mapping
+      - ib.routes | length > 0
+    fail_msg: >-
+      mail.inbound в {{ infra_dir }}/server.yml: при enabled: true нужен непустой список routes;
+      tls_host — настоящий FQDN; max_message_mb — 1..50 (по умолчанию 20);
+      rate_limit_per_min — 1..1000 (по умолчанию 30); webhook_timeout_sec — 5..60 (по умолчанию 25)
+    quiet: true
+  when: mail_inbound_enabled
+
+- name: Каждый маршрут mail.inbound.routes корректен
+  vars:
+    known_route: [name, to, url, project, plus]
+    name_re: '^[a-z][a-z0-9_]{0,62}\Z'
+    to_re: '^(\*|[a-z0-9._-]+)@[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?([.][a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+\Z'
+    url_re: '^https?://[a-zA-Z0-9._-]+(:[0-9]{1,5})?(/[^\s]*)?\Z'
+  ansible.builtin.assert:
+    that:
+      - item is mapping
+      - item.keys() | difference(known_route) | length == 0
+      - item.name is defined and item.name is string and item.name is match(name_re)
+      - item.to is defined and item.to is string and (item.to | trim | lower) is match(to_re)
+      - (item.to | trim | lower) is not search('замените|@(?:[a-z0-9-]+\.)*example\.(com|org|net)\Z')
+      - item.url is defined and item.url is string and (item.url | trim) is match(url_re)
+      - (item.url | trim | lower) is not search('замените|//(?:[a-z0-9-]+\.)*example\.(com|org|net)(:|/|\Z)')
+      - item.plus is not defined or item.plus is boolean
+      - item.project is not defined or (item.project is string and item.project in projects)
+    fail_msg: >-
+      mail.inbound.routes: маршрут {{ item.name | default('без имени') }} — нужен словарь с ключами
+      name (строчные a-z, 0-9, _), to (email без + или *@domain, не example.com), url (http/https),
+      опционально plus (true/false) и project (имя существующего проекта в projects)
+    quiet: true
+  loop: "{{ mail.inbound.routes if (mail_inbound_enabled and mail.inbound.routes is sequence and mail.inbound.routes is not string) else [] }}"
+  loop_control:
+    label: "{{ item.name | default('route') }}"
+  when: mail_inbound_enabled
+
+- name: Имена и адреса маршрутов mail.inbound.routes не повторяются
+  vars:
+    names: "{{ mail_inbound_routes | map(attribute='name') | list }}"
+    addrs: "{{ mail_inbound_routes | map(attribute='to') | list }}"
+  ansible.builtin.assert:
+    that:
+      - names | unique | length == names | length
+      - addrs | unique | length == addrs | length
+    fail_msg: "mail.inbound.routes: имена (name) и адреса (to) маршрутов должны быть уникальными"
+    quiet: true
+  when: mail_inbound_enabled

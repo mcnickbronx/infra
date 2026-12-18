@@ -1,0 +1,10 @@
+expect_error: "email без +"
+mail:
+  enabled: true
+  hostname: mail.fixture.test
+  inbound:
+    enabled: true
+    routes:
+      - name: prod
+        to: in+tag@in.fixture.test
+        url: https://shop.fixture.test/webhook

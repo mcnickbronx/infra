@@ -3,31 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>infra — Полная карта всех настроек</title>
+  <title>infra — Полная карта всех настроек и команд</title>
   <style>
     :root {
-      --bg: #0f1419;
-      --surface: #161d24;
-      --surface-2: #1d2630;
-      --border: #2a3644;
-      --text: #e6edf3;
-      --muted: #93a4b7;
-      --accent: #58a6ff;
-      --accent-soft: rgba(88, 166, 255, 0.14);
-      --green: #3fb950;
-      --green-soft: rgba(63, 185, 80, 0.14);
-      --amber: #d29922;
-      --amber-soft: rgba(210, 153, 34, 0.16);
-      --red: #f85149;
-      --red-soft: rgba(248, 81, 73, 0.15);
-      --purple: #bc8cff;
-      --purple-soft: rgba(188, 140, 255, 0.15);
-      --cyan: #39c5cf;
-      --cyan-soft: rgba(57, 197, 207, 0.15);
-      --code-bg: #0b1015;
-      --radius: 10px;
-    }
-    body.light {
+      color-scheme: light dark;
       --bg: #f6f8fa;
       --surface: #ffffff;
       --surface-2: #f0f3f6;
@@ -47,8 +26,33 @@
       --cyan: #0e7c86;
       --cyan-soft: rgba(14, 124, 134, 0.10);
       --code-bg: #eff2f5;
+      --radius: 10px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1419;
+        --surface: #161d24;
+        --surface-2: #1d2630;
+        --border: #2a3644;
+        --text: #e6edf3;
+        --muted: #93a4b7;
+        --accent: #58a6ff;
+        --accent-soft: rgba(88, 166, 255, 0.14);
+        --green: #3fb950;
+        --green-soft: rgba(63, 185, 80, 0.14);
+        --amber: #d29922;
+        --amber-soft: rgba(210, 153, 34, 0.16);
+        --red: #f85149;
+        --red-soft: rgba(248, 81, 73, 0.15);
+        --purple: #bc8cff;
+        --purple-soft: rgba(188, 140, 255, 0.15);
+        --cyan: #39c5cf;
+        --cyan-soft: rgba(57, 197, 207, 0.15);
+        --code-bg: #0b1015;
+      }
     }
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
@@ -57,151 +61,98 @@
       line-height: 1.5;
       font-size: 14px;
     }
-    .header {
-      position: sticky;
-      top: 0;
-      z-index: 20;
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .page-header {
       background: var(--surface);
       border-bottom: 1px solid var(--border);
-      padding: 14px 20px;
+      padding: 18px 20px 14px;
     }
     .header-inner {
-      max-width: 1360px;
+      max-width: 1320px;
       margin: 0 auto;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .top-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
     }
     .title-wrap h1 {
       margin: 0;
-      font-size: 18px;
+      font-size: 20px;
       font-weight: 700;
       letter-spacing: -0.01em;
     }
     .title-wrap .sub {
       color: var(--muted);
-      font-size: 12.5px;
-      margin-top: 2px;
+      font-size: 13px;
+      margin-top: 4px;
     }
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
-    .search-box {
-      position: relative;
-      flex: 1 1 260px;
-      max-width: 380px;
-    }
-    .search-box input {
-      width: 100%;
-      padding: 7px 12px;
-      border-radius: 8px;
+
+    details.toc {
+      margin-top: 14px;
       border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
-      font-size: 13.5px;
-      outline: none;
-    }
-    .search-box input:focus { border-color: var(--accent); }
-    .btn {
-      padding: 7px 12px;
       border-radius: 8px;
-      border: 1px solid var(--border);
       background: var(--surface-2);
-      color: var(--text);
-      font-size: 12.5px;
-      font-weight: 500;
+      overflow: hidden;
+    }
+    details.toc > summary {
+      padding: 8px 12px;
       cursor: pointer;
-      transition: border-color 0.15s, background 0.15s;
-      white-space: nowrap;
-    }
-    .btn:hover { border-color: var(--accent); }
-    .btn.active {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--accent);
-    }
-    .filters-row {
+      font-weight: 600;
+      font-size: 13px;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      list-style: none;
+      user-select: none;
     }
-    .tabs {
+    details.toc > summary::-webkit-details-marker { display: none; }
+    details.toc > summary .toc-left::before {
+      content: "▸";
+      color: var(--accent);
+      margin-right: 7px;
+      display: inline-block;
+      transition: transform 0.15s;
+    }
+    details.toc[open] > summary .toc-left::before { transform: rotate(90deg); }
+    details.toc > summary .toc-hint {
+      font-weight: 400;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .toc-nav {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
+      padding: 10px 12px 12px;
+      background: var(--surface);
+      border-top: 1px solid var(--border);
     }
-    .tab {
-      padding: 6px 11px;
+    .toc-nav a {
+      padding: 5px 10px;
       border-radius: 7px;
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--muted);
-      font-size: 13px;
-      font-weight: 500;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .tab:hover { color: var(--text); background: var(--surface-2); }
-    .tab.active {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--accent);
-    }
-    .tab .count {
-      font-size: 11px;
-      padding: 1px 6px;
-      border-radius: 99px;
-      background: var(--surface-2);
-      color: var(--muted);
-    }
-    .tab.active .count {
-      background: var(--accent);
-      color: #fff;
-    }
-    .pills {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      align-items: center;
-    }
-    .pill {
-      padding: 4px 9px;
-      border-radius: 99px;
       border: 1px solid var(--border);
-      background: transparent;
-      color: var(--muted);
-      font-size: 11.5px;
-      cursor: pointer;
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 12.5px;
+      font-weight: 500;
+      text-decoration: none;
+      transition: border-color 0.12s, background 0.12s, color 0.12s;
     }
-    .pill.active {
+    .toc-nav a:hover {
       border-color: var(--accent);
       background: var(--accent-soft);
       color: var(--accent);
+      text-decoration: none;
     }
 
     .main {
-      max-width: 1360px;
+      max-width: 1320px;
       margin: 0 auto;
-      padding: 20px;
+      padding: 22px 20px 72px;
     }
     .section {
-      margin-bottom: 28px;
+      margin-bottom: 36px;
+      scroll-margin-top: 18px;
     }
-    .section.hidden { display: none; }
     .section-header {
       display: flex;
       flex-wrap: wrap;
@@ -230,7 +181,7 @@
       overflow: hidden;
     }
     .card-head {
-      padding: 11px 16px;
+      padding: 10px 16px;
       background: var(--surface-2);
       border-bottom: 1px solid var(--border);
       display: flex;
@@ -277,7 +228,6 @@
       vertical-align: top;
     }
     tr:last-child td { border-bottom: none; }
-    tr.hidden-row { display: none; }
     tbody tr:hover { background: rgba(88, 166, 255, 0.04); }
 
     code {
@@ -349,33 +299,15 @@
       justify-content: space-between;
       gap: 8px;
     }
-    .mini-card ul {
+    .mini-card ul, .mini-card ol {
       margin: 0;
       padding-left: 18px;
       color: var(--muted);
     }
     .mini-card li { margin-bottom: 5px; }
     .mini-card li strong { color: var(--text); }
-
-    .empty-state {
-      text-align: center;
-      padding: 40px 20px;
-      color: var(--muted);
-      display: none;
-    }
-    .stats-bar {
-      font-size: 12px;
-      color: var(--muted);
-    }
     .note { color: var(--muted); font-size: 12px; margin-top: 3px; }
-    .section { scroll-margin-top: 130px; }
-    .mini-card ol {
-      margin: 0;
-      padding-left: 18px;
-      color: var(--muted);
-    }
-    .mini-card ol li { margin-bottom: 5px; }
-    .mini-card ol li strong { color: var(--text); }
+
     details.snippet {
       border: 1px solid var(--border);
       border-radius: 8px;
@@ -405,7 +337,6 @@
     }
     details.snippet[open] summary::before { transform: rotate(90deg); }
     .pre-wrap {
-      position: relative;
       padding: 12px 14px;
       background: var(--code-bg);
       border-top: 1px solid var(--border);
@@ -418,83 +349,67 @@
       line-height: 1.5;
       color: var(--text);
     }
-    .copy-btn {
-      position: absolute;
-      top: 8px;
-      right: 10px;
-      padding: 4px 9px;
-      border-radius: 6px;
+
+    .to-top {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      padding: 7px 12px;
+      border-radius: 99px;
       border: 1px solid var(--border);
-      background: var(--surface-2);
+      background: var(--surface);
       color: var(--text);
-      font-size: 11.5px;
-      cursor: pointer;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+      text-decoration: none;
+      opacity: 0.9;
     }
-    .copy-btn:hover { border-color: var(--accent); color: var(--accent); }
-    .copy-btn.copied { border-color: var(--green); color: var(--green); }
-    .cmd-copy {
-      margin-left: 6px;
-      padding: 1px 6px;
-      border-radius: 5px;
-      border: 1px solid var(--border);
-      background: transparent;
-      color: var(--muted);
-      font-size: 11px;
-      cursor: pointer;
-      vertical-align: middle;
+    .to-top:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      text-decoration: none;
+      opacity: 1;
     }
-    .cmd-copy:hover { border-color: var(--accent); color: var(--accent); }
-    .cmd-copy.copied { border-color: var(--green); color: var(--green); }
+    @media print {
+      .to-top { display: none; }
+    }
   </style>
 </head>
 <body>
-  <div class="header">
+  <header id="top" class="page-header">
     <div class="header-inner">
-      <div class="top-row">
-        <div class="title-wrap">
-          <h1>infra — Полная карта всех настроек</h1>
-          <div class="sub">Все ключи <code>/etc/infra/server.yml</code>, <code>/etc/infra/secrets.yml</code>, параметры проектов, групп, пользователей, <code>.env</code> и <code>compose.yml</code></div>
-        </div>
-        <div class="controls">
-          <div class="search-box">
-            <input id="search" type="search" placeholder="Поиск: telegram_chat_id, rootless, docker_users, backup..." />
-          </div>
-          <button id="modeBtn" class="btn" title="Переключить между вкладками и одной страницей">Всё на одной странице</button>
-          <button id="themeBtn" class="btn" title="Переключить тему">Светлая тема</button>
-        </div>
+      <div class="title-wrap">
+        <h1>infra — Полная карта всех настроек и команд</h1>
+        <div class="sub">Все ключи <code>/etc/infra/server.yml</code> и <code>/etc/infra/secrets.yml</code>, параметры проектов, групп, пользователей, <code>.env</code>, <code>compose.yml</code> и консольные команды. Без JS — вся страница прокручивается целиком, поиск через <code>Cmd+F</code> / <code>Ctrl+F</code>.</div>
       </div>
 
-      <div class="filters-row">
-        <div class="tabs" id="tabs">
-          <button class="tab active" data-tab="server">1. Сервер и сеть <span class="count" data-count="server"></span></button>
-          <button class="tab" data-tab="users">2. Пользователи и права <span class="count" data-count="users"></span></button>
-          <button class="tab" data-tab="groups">3. Группы и Rootless <span class="count" data-count="groups"></span></button>
-          <button class="tab" data-tab="projects">4. Проекты <span class="count" data-count="projects"></span></button>
-          <button class="tab" data-tab="monitoring">5. Мониторинг и Telegram <span class="count" data-count="monitoring"></span></button>
-          <button class="tab" data-tab="backups">6. Бэкапы и WAL <span class="count" data-count="backups"></span></button>
-          <button class="tab" data-tab="addons">7. Почта и Туннель <span class="count" data-count="addons"></span></button>
-          <button class="tab" data-tab="secrets">8. Все секреты и Внутреннее <span class="count" data-count="secrets"></span></button>
-          <button class="tab" data-tab="toggles">9. Шпаргалка Вкл/Выкл</button>
-          <button class="tab" data-tab="commands">10. Все команды консоли <span class="count" data-count="commands"></span></button>
-          <button class="tab" data-tab="servermap">11. Карта сервера и Таймеры <span class="count" data-count="servermap"></span></button>
-          <button class="tab" data-tab="runbooks">12. Рецепты, Грабли и Шаблоны</button>
-        </div>
-        <div class="pills" id="pills">
-          <button class="pill active" data-filter="all">Все</button>
-          <button class="pill" data-filter="req">Обязательные</button>
-          <button class="pill" data-filter="toggle">Вкл / Выкл</button>
-          <button class="pill" data-filter="secret">Секреты</button>
-          <button class="pill" data-filter="auto">Авто</button>
-        </div>
-      </div>
+      <details class="toc" open>
+        <summary>
+          <span class="toc-left">Оглавление (12 разделов)</span>
+          <span class="toc-hint">нажмите, чтобы скрыть / показать</span>
+        </summary>
+        <nav class="toc-nav" aria-label="Разделы справочника">
+          <a href="#server">1. Сервер и сеть</a>
+          <a href="#users">2. Пользователи и права</a>
+          <a href="#groups">3. Группы и Rootless</a>
+          <a href="#projects">4. Проекты</a>
+          <a href="#monitoring">5. Мониторинг и Telegram</a>
+          <a href="#backups">6. Бэкапы и WAL</a>
+          <a href="#addons">7. Почта и Туннель</a>
+          <a href="#secrets">8. Все секреты и Внутреннее</a>
+          <a href="#toggles">9. Шпаргалка Вкл/Выкл</a>
+          <a href="#commands">10. Все команды консоли</a>
+          <a href="#servermap">11. Карта сервера и Таймеры</a>
+          <a href="#runbooks">12. Рецепты, Грабли и Шаблоны</a>
+        </nav>
+      </details>
     </div>
-  </div>
+  </header>
 
   <main class="main">
-    <div id="emptyState" class="empty-state">Ничего не найдено по текущему фильтру или запросу.</div>
-
     <!-- ==================== 1. СЕРВЕР И СЕТЬ ==================== -->
-    <section class="section" data-section="server">
+    <section class="section" id="server">
       <div class="section-header">
         <h2>1. Сервер, сеть, базовые лимиты и реестры</h2>
         <span class="desc">Главные настройки уровня VDS в <code>/etc/infra/server.yml</code></span>
@@ -687,14 +602,14 @@
     </section>
 
     <!-- ==================== 2. ПОЛЬЗОВАТЕЛИ И ПРАВА ==================== -->
-    <section class="section" data-section="users">
+    <section class="section" id="users">
       <div class="section-header">
         <h2>2. Пользователи, SSH-доступ и права на Docker</h2>
         <span class="desc">Кто может заходить на сервер, какие файлы видит и кто управляет контейнерами</span>
       </div>
 
       <div class="callout warn">
-        <strong>Важная модель безопасности:</strong> на одном сервере работает одна команда. Участники в <code>docker_users</code> фактически имеют права <strong>root</strong> (видят все проекты, пароли баз, ключи бэкапа). Для изоляции разработчиков от root используются <strong>rootless-проекты</strong> (вкладка 3).
+        <strong>Важная модель безопасности:</strong> на одном сервере работает одна команда. Участники в <code>docker_users</code> фактически имеют права <strong>root</strong> (видят все проекты, пароли баз, ключи бэкапа). Для изоляции разработчиков от root используются <strong>rootless-проекты</strong> (<a href="#groups">раздел 3</a>).
       </div>
 
       <div class="card">
@@ -786,7 +701,7 @@
     </section>
 
     <!-- ==================== 3. ГРУППЫ И ROOTLESS ==================== -->
-    <section class="section" data-section="groups">
+    <section class="section" id="groups">
       <div class="section-header">
         <h2>3. Группы (Linux и Rootless-группы)</h2>
         <span class="desc">В <code>infra</code> есть 3 разных механизма группировки — здесь собраны все</span>
@@ -857,12 +772,12 @@
       </div>
 
       <div class="callout info">
-        <strong>Третий тип «групп» — Telegram-группа для мониторинга:</strong> её числовой ID (обычно начинается с <code>-100...</code>) вставляется в <code>/etc/infra/secrets.yml</code> → <code>telegram_chat_id</code> (подробнее во вкладке <strong>«5. Мониторинг и Telegram»</strong>).
+        <strong>Третий тип «групп» — Telegram-группа для мониторинга:</strong> её числовой ID (обычно начинается с <code>-100...</code>) вставляется в <code>/etc/infra/secrets.yml</code> → <code>telegram_chat_id</code> (подробнее во <a href="#monitoring">разделе 5 «Мониторинг и Telegram»</a>).
       </div>
     </section>
 
     <!-- ==================== 4. ПРОЕКТЫ ==================== -->
-    <section class="section" data-section="projects">
+    <section class="section" id="projects">
       <div class="section-header">
         <h2>4. Проекты (<code>projects.&lt;имя&gt;</code>, <code>.env</code> и <code>compose.yml</code>)</h2>
         <span class="desc">Все допустимые ключи блока проекта в <code>server.yml</code> и настройки внутри самого проекта</span>
@@ -925,12 +840,12 @@
               <tr data-tags="toggle">
                 <td class="key-cell"><code>rootless</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл / Группа</span><span class="badge b-exp">Экспериментально</span></div></td>
                 <td class="val-cell"><code>false</code> | <code>true</code> | <code>&lt;имя_группы&gt;</code></td>
-                <td>Переводит проект в отдельный Docker без root или объединяет несколько проектов в одну rootless-группу (подробно — вкладка 3).</td>
+                <td>Переводит проект в отдельный Docker без root или объединяет несколько проектов в одну rootless-группу (подробно — <a href="#groups">раздел 3</a>).</td>
               </tr>
               <tr data-tags="opt toggle">
                 <td class="key-cell"><code>backup</code><div class="badges"><span class="badge b-toggle">Частые снимки</span></div></td>
                 <td class="val-cell">словарь: <code>db_every</code>, <code>files_every</code>, <code>exclude</code>, <code>keep_recent</code></td>
-                <td>Тонкая настройка частых снимков проекта (раз в 1/5/15/30/60 мин сразу в S3), исключений restic и глубины хранения (подробно — вкладка 6). Нельзя смешивать с <code>backup_hourly</code>.</td>
+                <td>Тонкая настройка частых снимков проекта (раз в 1/5/15/30/60 мин сразу в S3), исключений restic и глубины хранения (подробно — <a href="#backups">раздел 6</a>). Нельзя смешивать с <code>backup_hourly</code>.</td>
               </tr>
               <tr data-tags="opt">
                 <td class="key-cell"><code>backup_hourly</code> / <code>backup_every</code><div class="badges"><span class="badge b-opt">Совместимость</span></div></td>
@@ -940,7 +855,7 @@
               <tr data-tags="toggle">
                 <td class="key-cell"><code>mail</code><div class="badges"><span class="badge b-toggle">Вкл / Выкл почты</span></div></td>
                 <td class="val-cell">словарь: <code>from</code>, <code>domains</code></td>
-                <td>Разрешает проекту отправку транзакционных писем через локальный Postfix (требует <code>mail.enabled: true</code>; подробно — вкладка 7).</td>
+                <td>Разрешает проекту отправку транзакционных писем через локальный Postfix (требует <code>mail.enabled: true</code>; подробно — <a href="#addons">раздел 7</a>).</td>
               </tr>
               <tr data-tags="opt">
                 <td class="key-cell"><code>domains</code><div class="badges"><span class="badge b-opt">Справочно</span></div></td>
@@ -998,7 +913,7 @@
     </section>
 
     <!-- ==================== 5. МОНИТОРИНГ И TELEGRAM ==================== -->
-    <section class="section" data-section="monitoring">
+    <section class="section" id="monitoring">
       <div class="section-header">
         <h2>5. Мониторинг, пороги алертов и Telegram</h2>
         <span class="desc">Куда вставлять ID Telegram-группы/чата, как настроить прокси и какие проверки работают каждые 10 минут</span>
@@ -1108,7 +1023,7 @@
     </section>
 
     <!-- ==================== 6. БЭКАПЫ И WAL ==================== -->
-    <section class="section" data-section="backups">
+    <section class="section" id="backups">
       <div class="section-header">
         <h2>6. Бэкапы (restic) и WAL-архивирование Postgres (PITR)</h2>
         <span class="desc">Ночные и поминутные снимки в restic + опциональный непрерывный PITR через pgBackRest</span>
@@ -1234,7 +1149,7 @@
     </section>
 
     <!-- ==================== 7. ПОЧТА И ТУННЕЛЬ ==================== -->
-    <section class="section" data-section="addons">
+    <section class="section" id="addons">
       <div class="section-header">
         <h2>7. Опциональные модули: Почта (send-only) и SSH-туннель</h2>
         <span class="desc">По умолчанию полностью выключены — пакеты не ставятся, пока не задано <code>enabled: true</code></span>
@@ -1268,6 +1183,11 @@
                 <td class="key-cell"><code>mail.rate_limit_per_min</code></td>
                 <td class="val-cell"><code>60</code> (1..10000)</td>
                 <td>Лимит исходящих писем в минуту (защита от утечки/спама из взломанного приложения).</td>
+              </tr>
+              <tr data-tags="toggle">
+                <td class="key-cell"><code>mail.inbound</code><div class="badges"><span class="badge b-toggle">Опционально</span></div></td>
+                <td class="val-cell"><code>enabled: false</code></td>
+                <td>Приём входящей почты на порт <code>25</code> → HTTP webhook без хранения писем на диске (<code>tls_host</code>, <code>max_message_mb</code>, <code>rate_limit_per_min</code>, <code>webhook_timeout_sec</code>, <code>routes</code>: <code>name</code>, <code>to</code>, <code>url</code>, <code>project</code>, <code>plus</code>). Выдача секрета: <code>sudo project-mail-inbound-env</code>.</td>
               </tr>
               <tr data-tags="toggle">
                 <td class="key-cell"><code>projects.&lt;p&gt;.mail.from</code><div class="badges"><span class="badge b-req">При mail у проекта</span></div></td>
@@ -1332,7 +1252,7 @@
     </section>
 
     <!-- ==================== 8. СЕКРЕТЫ И ВНУТРЕННЕЕ ==================== -->
-    <section class="section" data-section="secrets">
+    <section class="section" id="secrets">
       <div class="section-header">
         <h2>8. Полный список секретов (<code>secrets.yml</code>) и внутренние ключи движка</h2>
         <span class="desc">Что нужно заполнить руками, что движок создаёт сам и какие системные умолчания лучше не трогать</span>
@@ -1422,6 +1342,11 @@
                 <td>SASL-пароль отправки почты проекта. Запись в <code>.env</code>: <code>sudo project-mail-env &lt;проект&gt;</code>.</td>
               </tr>
               <tr data-tags="secret auto">
+                <td class="key-cell"><code>mail_inbound_secret_&lt;маршрут&gt;</code><div class="badges"><span class="badge b-auto">Авто</span></div></td>
+                <td class="val-cell">На маршрут в <code>mail.inbound.routes</code></td>
+                <td>Секрет заголовка <code>X-Email-Webhook-Secret</code> для входящей почты. Запись в <code>.env</code>: <code>sudo project-mail-inbound-env &lt;проект&gt;</code>.</td>
+              </tr>
+              <tr data-tags="secret auto">
                 <td class="key-cell"><code>access_token</code><div class="badges"><span class="badge b-auto">Авто</span></div></td>
                 <td class="val-cell">При <code>access_link: true</code></td>
                 <td>Секрет URL ссылки доступа. Чтобы отозвать ссылку: удалить строку и сделать <code>sudo infra apply</code>.</td>
@@ -1461,9 +1386,9 @@
                 <td>IP интерфейса <code>infra0</code> для доступа rootless-контейнеров к Postgres/Postfix и база локальных портов Traefik.</td>
               </tr>
               <tr data-tags="opt">
-                <td class="key-cell"><code>access_web_port</code></td>
-                <td class="val-cell"><code>8099</code></td>
-                <td>Локальный порт страницы <code>access_link</code> на <code>127.0.0.1</code> (снаружи только через Traefik).</td>
+                <td class="key-cell"><code>access_web_port</code> / <code>mail_inbound_port</code></td>
+                <td class="val-cell"><code>8099</code> / <code>10025</code></td>
+                <td>Локальные порты на <code>127.0.0.1</code>: страница <code>access_link</code> (снаружи только через Traefik) и локальный SMTP-мост входящей почты <code>infra-mail-inbound</code>.</td>
               </tr>
             </tbody>
           </table>
@@ -1472,7 +1397,7 @@
     </section>
 
     <!-- ==================== 9. ШПАРГАЛКА ВКЛ/ВЫКЛ ==================== -->
-    <section class="section" data-section="toggles">
+    <section class="section" id="toggles">
       <div class="section-header">
         <h2>9. Быстрая шпаргалка: «Как включить / выключить что угодно»</h2>
         <span class="desc">После любого изменения в <code>server.yml</code> или <code>secrets.yml</code> — запускайте <code>sudo infra apply</code> (или правьте сразу через <code>sudo infra edit [secrets]</code>)</span>
@@ -1573,12 +1498,12 @@
         <code>sudo project-compose &lt;p&gt; ...</code> ·
         <code>sudo project-deploy &lt;p&gt; to &lt;тег&gt; | rollback</code> ·
         <code>sudo project-backup &lt;p&gt;</code> / <code>project-restore</code>.
-        Полный справочник всех консольных команд — во вкладке <strong>«10. Все команды консоли»</strong>.
+        Полный справочник всех консольных команд — в <a href="#commands">разделе 10 «Все команды консоли»</a>.
       </div>
     </section>
 
     <!-- ==================== 10. ВСЕ КОМАНДЫ КОНСОЛИ ==================== -->
-    <section class="section" data-section="commands">
+    <section class="section" id="commands">
       <div class="section-header">
         <h2>10. Все консольные команды <code>infra</code></h2>
         <span class="desc">Полный список всех CLI-команд на сервере (админ, разработчик, модули, служебные) и локальных скриптов репозитория</span>
@@ -1859,7 +1784,7 @@
     </section>
 
     <!-- ==================== 11. КАРТА СЕРВЕРА И ТАЙМЕРЫ ==================== -->
-    <section class="section" data-section="servermap">
+    <section class="section" id="servermap">
       <div class="section-header">
         <h2>11. Карта сервера: что где лежит, порты, таймеры и ручные правки</h2>
         <span class="desc">Файловая структура VDS, сетевая схема, всё что крутится само и куда безопасно писать свои конфиги</span>
@@ -2058,7 +1983,7 @@
     </section>
 
     <!-- ==================== 12. РЕЦЕПТЫ, ГРАБЛИ И ШАБЛОНЫ ==================== -->
-    <section class="section" data-section="runbooks">
+    <section class="section" id="runbooks">
       <div class="section-header">
         <h2>12. Пошаговые рецепты, «грабли» и готовые шаблоны</h2>
         <span class="desc">Частые сценарии администратора, критичные ограничения перед продакшеном и сворачиваемые шаблоны файлов</span>
@@ -2139,7 +2064,7 @@
 
       <div class="card">
         <div class="card-head">
-          <h3>Компактные шаблоны файлов (нажмите, чтобы раскрыть и скопировать)</h3>
+          <h3>Компактные шаблоны файлов (нажмите, чтобы раскрыть)</h3>
           <span class="file-tag">server.yml · compose.yml · web/.env · secrets.yml</span>
         </div>
         <div style="padding: 12px 14px;">
@@ -2282,169 +2207,6 @@ crowdsec_proxy: ""
     </section>
   </main>
 
-  <script>
-    const tabsEl = document.getElementById('tabs');
-    const pillsEl = document.getElementById('pills');
-    const searchEl = document.getElementById('search');
-    const modeBtn = document.getElementById('modeBtn');
-    const themeBtn = document.getElementById('themeBtn');
-    const emptyState = document.getElementById('emptyState');
-    const sections = Array.from(document.querySelectorAll('.section'));
-
-    let activeTab = 'server';
-    let showAll = false;
-    let activeFilter = 'all';
-
-    function updateCounts() {
-      sections.forEach(sec => {
-        const name = sec.dataset.section;
-        const countEl = document.querySelector(`.count[data-count="${name}"]`);
-        if (!countEl) return;
-        const rows = sec.querySelectorAll('tbody tr:not(.hidden-row)');
-        countEl.textContent = rows.length;
-      });
-    }
-
-    function applyView() {
-      const q = searchEl.value.trim().toLowerCase();
-      let totalVisibleRows = 0;
-
-      sections.forEach(sec => {
-        const rows = Array.from(sec.querySelectorAll('tbody tr'));
-        let secVisible = 0;
-
-        rows.forEach(row => {
-          const tags = (row.dataset.tags || '').split(/\s+/).filter(Boolean);
-          const matchFilter = activeFilter === 'all' || tags.includes(activeFilter);
-          const matchSearch = !q || row.textContent.toLowerCase().includes(q);
-          const visible = matchFilter && matchSearch;
-          row.classList.toggle('hidden-row', !visible);
-          if (visible) secVisible++;
-        });
-
-        // Hide cards with 0 visible rows when filtering/searching
-        sec.querySelectorAll('.card').forEach(card => {
-          const cardRows = card.querySelectorAll('tbody tr');
-          if (!cardRows.length) {
-            if (!q && activeFilter === 'all') { card.style.display = ''; return; }
-            const matched = activeFilter === 'all' && card.textContent.toLowerCase().includes(q);
-            card.style.display = matched ? '' : 'none';
-            if (matched) secVisible++;
-            return;
-          }
-          const visibleInCard = card.querySelectorAll('tbody tr:not(.hidden-row)').length;
-          card.style.display = visibleInCard > 0 ? '' : 'none';
-        });
-
-        // Search inside mini-cards / callouts for sections without tables (e.g. runbooks)
-        if (rows.length === 0 && activeFilter === 'all' && q) {
-          sec.querySelectorAll('.mini-card').forEach(mc => {
-            const matched = mc.textContent.toLowerCase().includes(q);
-            mc.style.display = matched ? '' : 'none';
-            if (matched) secVisible++;
-          });
-          if (sec.querySelector('.callout') && sec.querySelector('.callout').textContent.toLowerCase().includes(q)) {
-            secVisible++;
-          }
-        } else if (rows.length === 0) {
-          sec.querySelectorAll('.mini-card').forEach(mc => { mc.style.display = ''; });
-        }
-
-        const isActiveSection = showAll || q.length > 0 || activeFilter !== 'all' || sec.dataset.section === activeTab;
-        const shouldShowSection = isActiveSection && (secVisible > 0 || (!q && activeFilter === 'all'));
-        sec.classList.toggle('hidden', !shouldShowSection);
-        if (shouldShowSection) totalVisibleRows += secVisible;
-      });
-
-      emptyState.style.display = (totalVisibleRows === 0 && (q || activeFilter !== 'all')) ? 'block' : 'none';
-      updateCounts();
-    }
-
-    tabsEl.addEventListener('click', e => {
-      const btn = e.target.closest('.tab');
-      if (!btn) return;
-      activeTab = btn.dataset.tab;
-      tabsEl.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === btn));
-      if (showAll) {
-        const target = document.querySelector(`.section[data-section="${activeTab}"]`);
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        return;
-      }
-      applyView();
-    });
-
-    function copyText(text, btn) {
-      const done = () => {
-        const prev = btn.textContent;
-        btn.textContent = '✓';
-        btn.classList.add('copied');
-        setTimeout(() => { btn.textContent = prev; btn.classList.remove('copied'); }, 1200);
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
-      } else {
-        fallbackCopy(text, done);
-      }
-    }
-
-    function fallbackCopy(text, done) {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      try { document.execCommand('copy'); done(); } finally { document.body.removeChild(ta); }
-    }
-
-    // Кнопка «Копировать» для всех шаблонов <pre>
-    document.querySelectorAll('.pre-wrap').forEach(wrap => {
-      const pre = wrap.querySelector('pre');
-      if (!pre) return;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'copy-btn';
-      btn.textContent = 'Копировать';
-      btn.addEventListener('click', () => copyText(pre.textContent, btn));
-      wrap.appendChild(btn);
-    });
-
-    // Компактная кнопка копирования для команд во вкладке 10
-    document.querySelectorAll('.section[data-section="commands"] td.key-cell').forEach(cell => {
-      const code = cell.querySelector('code');
-      if (!code) return;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'cmd-copy';
-      btn.title = 'Копировать команду';
-      btn.textContent = 'коп.';
-      btn.addEventListener('click', () => copyText(code.textContent, btn));
-      code.insertAdjacentElement('afterend', btn);
-    });
-
-    pillsEl.addEventListener('click', e => {
-      const btn = e.target.closest('.pill');
-      if (!btn) return;
-      activeFilter = btn.dataset.filter;
-      pillsEl.querySelectorAll('.pill').forEach(p => p.classList.toggle('active', p === btn));
-      applyView();
-    });
-
-    searchEl.addEventListener('input', applyView);
-
-    modeBtn.addEventListener('click', () => {
-      showAll = !showAll;
-      modeBtn.classList.toggle('active', showAll);
-      modeBtn.textContent = showAll ? 'Режим вкладок' : 'Всё на одной странице';
-      applyView();
-    });
-
-    themeBtn.addEventListener('click', () => {
-      const isLight = document.body.classList.toggle('light');
-      themeBtn.textContent = isLight ? 'Тёмная тема' : 'Светлая тема';
-    });
-
-    applyView();
-  </script>
+  <a class="to-top" href="#top" title="Вернуться к оглавлению">↑ Оглавление</a>
 </body>
 </html>

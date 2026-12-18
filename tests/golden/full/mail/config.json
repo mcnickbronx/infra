@@ -1,5 +1,6 @@
 {
     "dkim_selector": "infra",
     "hostname": "mail.fixture.test",
+    "inbound_enabled": true,
     "rate_limit_per_min": 60
 }

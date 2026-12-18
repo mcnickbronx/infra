@@ -1,0 +1,10 @@
+{{ {
+  "enabled": mail_inbound_enabled,
+  "port": mail_inbound_port | int,
+  "tls_host": mail_inbound_tls_host,
+  "max_message_mb": mail_inbound_max_message_mb | int,
+  "rate_limit_per_min": mail_inbound_rate_limit_per_min | int,
+  "webhook_timeout_sec": mail_inbound_webhook_timeout_sec | int,
+  "domains": mail_inbound_domains,
+  "routes": mail_inbound_routes
+} | to_nice_json(sort_keys=true) }}

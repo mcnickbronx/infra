@@ -1,0 +1,35 @@
+{
+    "domains": [
+        "catch.fixture.test",
+        "in.fixture.test"
+    ],
+    "enabled": true,
+    "max_message_mb": 20,
+    "port": 10025,
+    "rate_limit_per_min": 30,
+    "routes": [
+        {
+            "name": "shop_in",
+            "plus": true,
+            "project": "shop",
+            "to": "in@in.fixture.test",
+            "url": "https://shop.fixture.test/api/email/webhook"
+        },
+        {
+            "name": "lab_exact",
+            "plus": false,
+            "project": "lab",
+            "to": "bot@in.fixture.test",
+            "url": "https://lab.fixture.test/api/email/webhook"
+        },
+        {
+            "name": "catchall_in",
+            "plus": true,
+            "project": "",
+            "to": "*@catch.fixture.test",
+            "url": "https://shop.fixture.test/api/email/catchall"
+        }
+    ],
+    "tls_host": "in.fixture.test",
+    "webhook_timeout_sec": 25
+}

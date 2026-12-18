@@ -1,0 +1,7 @@
+expect_error: "непустой список routes"
+mail:
+  enabled: true
+  hostname: mail.fixture.test
+  inbound:
+    enabled: true
+    routes: []

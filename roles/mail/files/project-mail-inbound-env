@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Управляется Ansible (роль mail).
+# Секрет входящей почты (webhook) проекта — в его .env (по умолчанию EMAIL_WEBHOOK_SECRET):
+#   sudo project-mail-inbound-env taskrun_back                       # если у проекта один маршрут
+#   sudo project-mail-inbound-env taskrun_back taskrun_prod          # явное имя маршрута
+#   sudo project-mail-inbound-env taskrun_back_dev taskrun_dev EMAIL_WEBHOOK_SECRET
+# Пароль на экран не выводится. После обновления пересоздайте контейнеры:
+#   sudo project-compose <проект> up -d --force-recreate
+set -euo pipefail
+NAME=${1:?Использование: project-mail-inbound-env <проект> [маршрут] [имя_переменной]}
+ROUTE=${2:-}
+VAR_NAME=${3:-EMAIL_WEBHOOK_SECRET}
+PROJ=/srv/projects/$NAME
+ENV_FILE=$PROJ/web/.env
+INBOUND_CFG=/etc/infra-mail/inbound.json
+SECRETS=/etc/infra/secrets.yml
+die() { echo "project-mail-inbound-env: $*" >&2; exit 1; }
+
+[[ $NAME =~ ^[a-z][a-z0-9_]*$ ]] || die "имя проекта — строчные латинские буквы, цифры и _"
+[[ $VAR_NAME =~ ^[A-Z][A-Z0-9_]*$ ]] || die "имя переменной — заглавные латинские буквы, цифры и _ (например EMAIL_WEBHOOK_SECRET)"
+[ -f "$INBOUND_CFG" ] || die "входящая почта выключена (нет $INBOUND_CFG; включение — mail.inbound.enabled: true)"
+
+if [ -z "$ROUTE" ]; then
+  MATCHED=()
+  while IFS= read -r r; do
+    [ -n "$r" ] && MATCHED+=("$r")
+  done < <(jq -r --arg p "$NAME" '.routes[] | select(.project == $p) | .name' "$INBOUND_CFG")
+  if [ "${#MATCHED[@]}" -eq 0 ]; then
+    die "у проекта $NAME нет маршрутов в mail.inbound.routes (укажите project: $NAME или передайте имя маршрута вторым аргументом)"
+  elif [ "${#MATCHED[@]}" -gt 1 ]; then
+    die "у проекта $NAME несколько маршрутов (${MATCHED[*]}) — укажите имя маршрута вторым аргументом"
+  fi
+  ROUTE="${MATCHED[0]}"
+else
+  [[ $ROUTE =~ ^[a-z][a-z0-9_]*$ ]] || die "имя маршрута — строчные латинские буквы, цифры и _"
+  jq -e --arg r "$ROUTE" '.routes[] | select(.name == $r)' "$INBOUND_CFG" >/dev/null ||
+    die "маршрут $ROUTE не найден в $INBOUND_CFG"
+fi
+
+SECRET=$(sed -nE "s/^mail_inbound_secret_$ROUTE:[[:space:]]*\"?([^\"]*)\"?[[:space:]]*$/\1/p" "$SECRETS")
+[ -n "$SECRET" ] || die "нет mail_inbound_secret_$ROUTE в $SECRETS — выполните sudo infra apply"
+
+# Безопасная перезапись .env (как в project-mail-env): без следования по ссылкам,
+# сохранение владельца, прав и ACL, атомарная замена mv -fT.
+[ "$(stat -c %u -- "$PROJ")" = "$(id -u)" ] && (( (8#$(stat -c %a -- "$PROJ") & 8#022) == 0 )) ||
+  die "в папку $PROJ пишет не только root — временный .env туда не кладу; права вернёт sudo infra apply"
+[ -L "$ENV_FILE" ] && die "$ENV_FILE — ссылка, а не файл: root не пишет секрет по ссылке"
+[ -f "$ENV_FILE" ] || die "нет $ENV_FILE — сначала .env проекта"
+changed="$ENV_FILE меняли, пока root его переписывал, — ничего не менял, повторите"
+before=$(stat -c '%i %u %g %a %F' -- "$ENV_FILE") || die "$changed"
+read -r _ uid gid mode _ <<<"$before"
+TMP=$(mktemp "$PROJ/.env.XXXXXX")
+trap 'rm -f "$TMP"' EXIT
+dd if="$ENV_FILE" iflag=nofollow,nonblock status=none |
+  { grep -vE "^${VAR_NAME}=" || true; } > "$TMP" ||
+  die "$changed"
+printf '%s=%s\n' "$VAR_NAME" "$SECRET" >> "$TMP"
+chown "$uid:$gid" "$TMP"
+getfacl -n -p -- "$ENV_FILE" | setfacl --set-file=- "$TMP" || die "$changed"
+chmod "$mode" "$TMP"
+[ "$(stat -c '%i %u %g %a %F' -- "$ENV_FILE")" = "$before" ] || die "$changed"
+mv -fT "$TMP" "$ENV_FILE"
+echo "$VAR_NAME (маршрут $ROUTE) в $ENV_FILE обновлён. Контейнеры увидят его после: sudo project-compose $NAME up -d --force-recreate"

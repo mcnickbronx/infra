@@ -46,6 +46,39 @@
     "mail_has_rootful_projects": true,
     "mail_has_rootless_projects": true,
     "mail_hostname": "mail.fixture.test",
+    "mail_inbound_domains": [
+        "catch.fixture.test",
+        "in.fixture.test"
+    ],
+    "mail_inbound_enabled": true,
+    "mail_inbound_max_message_mb": 20,
+    "mail_inbound_port": 10025,
+    "mail_inbound_rate_limit_per_min": 30,
+    "mail_inbound_routes": [
+        {
+            "name": "shop_in",
+            "plus": true,
+            "project": "shop",
+            "to": "in@in.fixture.test",
+            "url": "https://shop.fixture.test/api/email/webhook"
+        },
+        {
+            "name": "lab_exact",
+            "plus": false,
+            "project": "lab",
+            "to": "bot@in.fixture.test",
+            "url": "https://lab.fixture.test/api/email/webhook"
+        },
+        {
+            "name": "catchall_in",
+            "plus": true,
+            "project": "",
+            "to": "*@catch.fixture.test",
+            "url": "https://shop.fixture.test/api/email/catchall"
+        }
+    ],
+    "mail_inbound_tls_host": "in.fixture.test",
+    "mail_inbound_webhook_timeout_sec": 25,
     "mail_project_info": {
         "lab": {
             "domains": [

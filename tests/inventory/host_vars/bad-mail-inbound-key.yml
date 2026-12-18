@@ -1,0 +1,11 @@
+expect_error: "неизвестные ключи"
+mail:
+  enabled: true
+  hostname: mail.fixture.test
+  inbound:
+    enabled: true
+    bad_opt: 123
+    routes:
+      - name: prod
+        to: in@in.fixture.test
+        url: https://shop.fixture.test/webhook

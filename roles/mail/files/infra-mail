@@ -19,11 +19,14 @@ import subprocess
 import sys
 
 MAIL_DIR = pathlib.Path(os.environ.get("INFRA_MAIL_DIR", "/etc/infra-mail"))
+TLS_DIR = pathlib.Path(os.environ.get("INFRA_MAIL_TLS_DIR", "/etc/infra-mail/tls"))
 DKIM_KEYS_DIR = pathlib.Path(os.environ.get("INFRA_DKIM_KEYS_DIR", "/etc/opendkim/keys"))
 SECRETS_PATH = pathlib.Path(os.environ.get("INFRA_SECRETS", "/etc/infra/secrets.yml"))
 DEFERRED_DIR = pathlib.Path(os.environ.get("INFRA_POSTFIX_DEFERRED", "/var/spool/postfix/deferred"))
 SMTP_HOST = os.environ.get("INFRA_MAIL_TEST_HOST", "127.0.0.1")
 SMTP_PORT = int(os.environ.get("INFRA_MAIL_TEST_PORT", "587"))
+INBOUND_SMTP_HOST = os.environ.get("INFRA_MAIL_INBOUND_TEST_HOST", "127.0.0.1")
+INBOUND_SMTP_PORT = int(os.environ.get("INFRA_MAIL_INBOUND_TEST_PORT", "25"))
 DNSBL_LIST = ("zen.spamhaus.org", "b.barracudacentral.org", "bl.spamcop.net")
 
 
@@ -41,6 +44,14 @@ def load_config() -> tuple[dict, dict]:
         json.loads(cfg_path.read_text(encoding="utf-8")),
         json.loads(proj_path.read_text(encoding="utf-8")) if proj_path.exists() else {},
     )
+
+
+def load_inbound() -> dict | None:
+    ib_path = MAIL_DIR / "inbound.json"
+    if not ib_path.exists():
+        return None
+    data = json.loads(ib_path.read_text(encoding="utf-8"))
+    return data if data.get("enabled") else None
 
 
 def run(cmd: list[str], timeout: int = 10) -> tuple[int, str]:
@@ -111,45 +122,67 @@ def all_domains(projects: dict) -> list[str]:
 
 def cmd_status() -> int:
     cfg, projects = load_config()
+    inbound = load_inbound()
     hostname = cfg["hostname"]
     selector = cfg["dkim_selector"]
     pf_ok = run(["systemctl", "is-active", "-q", "postfix"])[0] == 0
     dk_ok = run(["systemctl", "is-active", "-q", "opendkim"])[0] == 0
+    ib_ok = True
     q = deferred_count()
-    print(f"Почта (send-only): {hostname} · селектор DKIM: {selector} · лимит: {cfg['rate_limit_per_min']}/мин")
-    print(f"Службы: postfix {'работает' if pf_ok else 'НЕ работает'}, opendkim {'работает' if dk_ok else 'НЕ работает'} · отложенная очередь: {q}")
+    mode = "send + inbound" if inbound else "send-only"
+    print(f"Почта ({mode}): {hostname} · селектор DKIM: {selector} · лимит: {cfg['rate_limit_per_min']}/мин")
+    svc_line = f"postfix {'работает' if pf_ok else 'НЕ работает'}, opendkim {'работает' if dk_ok else 'НЕ работает'}"
+    if inbound:
+        ib_ok = run(["systemctl", "is-active", "-q", "infra-mail-inbound"])[0] == 0
+        svc_line += f", infra-mail-inbound {'работает' if ib_ok else 'НЕ работает'}"
+    print(f"Службы: {svc_line} · отложенная очередь: {q}")
     if projects:
-        print("Проекты:")
+        print("Исходящие проекты (587):")
         for p, info in sorted(projects.items()):
             print(f"  {p} — from {info['from']} (домены: {', '.join(info['domains'])})")
     else:
-        print("Проекты: ни у одного проекта нет блока mail: в server.yml")
-    return 0 if (pf_ok and dk_ok) else 1
+        print("Исходящие проекты (587): ни у одного проекта нет блока mail: в server.yml")
+    if inbound:
+        tls_src_file = TLS_DIR / "source"
+        tls_src = tls_src_file.read_text(encoding="utf-8").strip() if tls_src_file.exists() else "нет"
+        print(
+            f"Входящая почта (25 → webhook): TLS {inbound['tls_host']} ({tls_src}) · "
+            f"лимит {inbound['max_message_mb']} МБ, {inbound['rate_limit_per_min']}/мин"
+        )
+        for r in inbound.get("routes", []):
+            plus_hint = " (+теги)" if (r.get("plus", True) and not r["to"].startswith("*@")) else ""
+            proj_hint = f" [проект: {r['project']}]" if r.get("project") else ""
+            print(f"  {r['name']}: {r['to']}{plus_hint} → {r['url']}{proj_hint}")
+    return 0 if (pf_ok and dk_ok and ib_ok) else 1
 
 
 def cmd_dns(only_domain: str | None) -> int:
     cfg, projects = load_config()
+    inbound = load_inbound()
     hostname = cfg["hostname"]
     selector = cfg["dkim_selector"]
     ip = server_ipv4() or "<IP_СЕРВЕРА>"
     doms = all_domains(projects)
+    ib_doms = inbound.get("domains", []) if inbound else []
     if only_domain:
         only_domain = only_domain.lower()
-        if only_domain not in doms:
-            die(f"домен {only_domain} не указан в mail.domains проектов (есть: {', '.join(doms) or 'нет'})")
-        doms = [only_domain]
+        if only_domain not in doms and only_domain not in ib_doms:
+            all_known = sorted(set(doms) | set(ib_doms))
+            die(f"домен {only_domain} не указан в настройках почты (есть: {', '.join(all_known) or 'нет'})")
+        doms = [d for d in doms if d == only_domain]
+        ib_doms = [d for d in ib_doms if d == only_domain]
 
-    print(f"== Узел отправки: {hostname} ({ip})")
+    print(f"== Узел почты: {hostname} ({ip})")
     print(f"  PTR ({ip})        → {hostname}   (настраивается в панели хостера VDS)")
     print(f"  A   {hostname:<22} → {ip}")
     print()
 
-    if not doms:
+    if not doms and not ib_doms:
         print("Нет доменов в блоках mail: проектов — добавьте mail: проекту в /etc/infra/server.yml.")
         return 0
 
     for d in doms:
-        print(f"== Домен: {d}")
+        print(f"== Исходящий домен: {d}")
         print(f"  SPF   TXT @                  v=spf1 ip4:{ip} ~all")
         print(f"        (если уже есть почта домена — добавьте ip4:{ip} и замените redirect= на include:, например:")
         print(f"         v=spf1 ip4:{ip} include:_spf.mail.ru ~all)")
@@ -167,11 +200,22 @@ def cmd_dns(only_domain: str | None) -> int:
         else:
             print(f"  DKIM  ключ не найден: {txt_file} — выполните sudo infra apply --tags mail")
         print()
+
+    if inbound and ib_doms:
+        tls_host = inbound["tls_host"]
+        print(f"== Входящая почта (mail.inbound → webhook)")
+        if tls_host != hostname:
+            print(f"  A   {tls_host:<22} → {ip}   (MX-узел и Let's Encrypt сертификат STARTTLS)")
+        for d in ib_doms:
+            print(f"  MX  {d:<22} → 10 {tls_host}")
+        print("  (основную MX-запись корневого домена менять не нужно, если входящая настроена на поддомене)")
+        print()
     return 0
 
 
 def cmd_check() -> int:
     cfg, projects = load_config()
+    inbound = load_inbound()
     hostname = cfg["hostname"]
     selector = cfg["dkim_selector"]
     ip = server_ipv4()
@@ -194,29 +238,57 @@ def cmd_check() -> int:
     print(f"== Проверка почты ({hostname}, IP {ip or 'не определён'})")
 
     # 1. Службы
-    for svc in ("postfix", "opendkim"):
+    svcs = ["postfix", "opendkim"] + (["infra-mail-inbound", "infra-mail-sync-tls.path"] if inbound else [])
+    for svc in svcs:
         if run(["systemctl", "is-active", "-q", svc])[0] == 0:
             ok(f"служба {svc} работает")
         else:
             fail(f"служба {svc} не работает: sudo systemctl status {svc}")
 
-    # 2. Порты (25 не слушает, 587 не открыт наружу)
+    # 2. Порты (без inbound — 25 закрыт; с inbound — 25 и 127.0.0.1:<port> слушаются, 587 закрыт снаружи)
     rc, ss_out = run(["ss", "-lntH", "( sport = :25 )"])
-    if rc == 0 and ss_out:
-        fail(f"порт 25 открыт на приём (send-only должен его закрывать): {ss_out.splitlines()[0]}")
+    if inbound:
+        if rc == 0 and ss_out:
+            ok(f"порт 25 слушается для входящей почты ({ss_out.splitlines()[0]})")
+        else:
+            fail("порт 25 не слушается (mail.inbound.enabled=true): sudo infra apply --tags mail")
+        ib_port = int(inbound.get("port", 10025))
+        rc_ib, ss_ib = run(["ss", "-lntH", f"( sport = :{ib_port} )"])
+        if rc_ib == 0 and ss_ib:
+            ok(f"локальный мост infra-mail-inbound слушает 127.0.0.1:{ib_port}")
+        else:
+            fail(f"локальный мост infra-mail-inbound не слушает порт {ib_port}")
     else:
-        ok("порт 25 на приём не слушается")
+        if rc == 0 and ss_out:
+            fail(f"порт 25 открыт на приём (send-only должен его закрывать): {ss_out.splitlines()[0]}")
+        else:
+            ok("порт 25 на приём не слушается")
 
     rc, ufw_out = run(["ufw", "show", "added"])
     if rc == 0:
-        bad_ufw = [
-            line for line in ufw_out.splitlines()
-            if re.search(r"\b(25|587)\b", line) and "from 172.20.0.0/16" not in line and "from 127." not in line
-        ]
-        if bad_ufw:
-            fail(f"в UFW открыт порт 25/587 снаружи: {'; '.join(bad_ufw)}")
+        if inbound:
+            bad_587 = [
+                line for line in ufw_out.splitlines()
+                if re.search(r"\b587\b", line) and "from 172.20.0.0/16" not in line and "from 127." not in line
+            ]
+            has_25 = any(re.search(r"\b25(/tcp)?\b", line) for line in ufw_out.splitlines())
+            if bad_587:
+                fail(f"в UFW открыт порт 587 снаружи: {'; '.join(bad_587)}")
+            else:
+                ok("UFW закрывает порт 587 от интернета")
+            if has_25:
+                ok("UFW разрешает входящий порт 25/tcp")
+            else:
+                fail("в UFW не открыт входящий порт 25/tcp: sudo infra apply --tags mail")
         else:
-            ok("UFW закрывает порты 25 и 587 от интернета")
+            bad_ufw = [
+                line for line in ufw_out.splitlines()
+                if re.search(r"\b(25|587)\b", line) and "from 172.20.0.0/16" not in line and "from 127." not in line
+            ]
+            if bad_ufw:
+                fail(f"в UFW открыт порт 25/587 снаружи: {'; '.join(bad_ufw)}")
+            else:
+                ok("UFW закрывает порты 25 и 587 от интернета")
 
     # 3. Исходящий порт 25
     try:
@@ -279,7 +351,33 @@ def cmd_check() -> int:
         else:
             warn(f"DMARC (_dmarc.{d}) не найден — добавьте TXT v=DMARC1; p=quarantine; pct=100; adkim=r; aspf=r")
 
-    # 6. DNSBL
+    # 6. Входящая почта (TLS и MX/A DNS)
+    if inbound:
+        print("\n== Входящая почта (mail.inbound)")
+        tls_host = inbound["tls_host"]
+        cert_file = TLS_DIR / "fullchain.pem"
+        src_file = TLS_DIR / "source"
+        src = src_file.read_text(encoding="utf-8").strip() if src_file.exists() else ""
+        if not cert_file.exists():
+            fail(f"нет TLS-сертификата STARTTLS ({cert_file}): sudo infra-mail-sync-tls --reload")
+        elif src == "letsencrypt":
+            ok(f"STARTTLS-сертификат {tls_host}: Let's Encrypt")
+        else:
+            warn(f"STARTTLS-сертификат {tls_host}: временный self-signed (Let's Encrypt подхватится после настройки A {tls_host})")
+        if ip:
+            a_tls = dig_short("A", tls_host)
+            if ip in a_tls:
+                ok(f"A {tls_host} → {ip}")
+            else:
+                fail(f"A {tls_host} = {', '.join(a_tls) or 'нет'}, не содержит {ip}")
+        for d in inbound.get("domains", []):
+            mxs = [line.split()[-1].rstrip(".").lower() for line in dig_short("MX", d) if line.split()]
+            if tls_host in mxs or hostname in mxs:
+                ok(f"MX {d} → {', '.join(mxs)}")
+            else:
+                fail(f"MX {d} = {', '.join(mxs) or 'нет'}, ожидается {tls_host}")
+
+    # 7. DNSBL
     if ip:
         print("\n== Репутация IP (DNSBL)")
         rev = ".".join(reversed(ip.split(".")))
@@ -349,6 +447,45 @@ def cmd_test(project: str, recipient: str) -> int:
     return 0
 
 
+def cmd_inbound_test(route_name: str, sender: str | None) -> int:
+    cfg, _ = load_config()
+    inbound = load_inbound()
+    if not inbound:
+        die("входящая почта выключена (mail.inbound.enabled != true)")
+    routes = {r["name"]: r for r in inbound.get("routes", [])}
+    if route_name not in routes:
+        die(f"маршрут '{route_name}' не найден (доступны: {', '.join(sorted(routes)) or 'нет'})")
+    route = routes[route_name]
+    to_addr = route["to"]
+    if to_addr.startswith("*@"):
+        to_addr = "test@" + to_addr[2:]
+    from_addr = sender or f"probe@{cfg['hostname']}"
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", from_addr):
+        die(f"некорректный адрес отправителя: {from_addr}")
+
+    msg = EmailMessage()
+    msg["From"] = from_addr
+    msg["To"] = to_addr
+    msg["Subject"] = f"Проверка входящей почты ({route_name})"
+    msg.set_content(f"Тестовое входящее письмо для маршрута {route_name} ({to_addr}).\n")
+
+    try:
+        with smtplib.SMTP(INBOUND_SMTP_HOST, INBOUND_SMTP_PORT, timeout=35) as smtp:
+            smtp.ehlo(cfg["hostname"])
+            smtp.sendmail(from_addr, [to_addr], msg.as_bytes())
+    except smtplib.SMTPResponseException as exc:
+        detail = exc.smtp_error.decode("utf-8", errors="replace") if isinstance(exc.smtp_error, bytes) else str(exc.smtp_error)
+        print(f"SMTP {exc.smtp_code}: {detail}")
+        print("Журнал моста: sudo journalctl -u infra-mail-inbound -n 20 --no-pager")
+        return 1
+    except Exception as exc:  # noqa: BLE001
+        die(f"ошибка подключения к {INBOUND_SMTP_HOST}:{INBOUND_SMTP_PORT}: {exc}")
+
+    print(f"SMTP 250 OK: письмо доставлено в webhook маршрута {route_name} ({from_addr} → {to_addr}).")
+    print("Журнал моста: sudo journalctl -u infra-mail-inbound -n 20 --no-pager")
+    return 0
+
+
 def cmd_queue(action: str | None) -> int:
     load_config()
     if action == "flush":
@@ -369,11 +506,12 @@ def cmd_queue(action: str | None) -> int:
 def usage(code: int) -> int:
     print(
         "Использование:\n"
-        "  sudo infra-mail status                     — состояние служб и очереди\n"
-        "  sudo infra-mail dns [домен]                — DNS-записи (PTR, A, SPF, DKIM, DMARC)\n"
-        "  sudo infra-mail check                      — полная диагностика (порты, PTR, DNS, DNSBL)\n"
-        "  sudo infra-mail test <проект> <кому@email> — отправить тестовое письмо от проекта\n"
-        "  sudo infra-mail queue [flush]              — показать очередь (flush — повторить доставку)"
+        "  sudo infra-mail status                          — состояние служб, очереди и входящей почты\n"
+        "  sudo infra-mail dns [домен]                     — DNS-записи (PTR, A, SPF, DKIM, DMARC, MX)\n"
+        "  sudo infra-mail check                           — полная диагностика (порты, PTR, DNS, TLS, DNSBL)\n"
+        "  sudo infra-mail test <проект> <кому@email>      — отправить тестовое письмо от проекта\n"
+        "  sudo infra-mail inbound-test <маршрут> [от]     — проверить приём и webhook маршрута через порт 25\n"
+        "  sudo infra-mail queue [flush]                   — показать очередь (flush — повторить доставку)"
     )
     return code
 
@@ -393,6 +531,10 @@ def main() -> int:
         if len(args) != 3:
             die("использование: sudo infra-mail test <проект> <кому@email>")
         return cmd_test(args[1], args[2])
+    if cmd == "inbound-test":
+        if len(args) not in (2, 3):
+            die("использование: sudo infra-mail inbound-test <маршрут> [от_кого@domain]")
+        return cmd_inbound_test(args[1], args[2] if len(args) == 3 else None)
     if cmd == "queue":
         return cmd_queue(args[1] if len(args) > 1 else None)
     sys.stderr.write(f"infra-mail: неизвестная команда «{cmd}»\n")

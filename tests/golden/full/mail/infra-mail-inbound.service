@@ -1,0 +1,26 @@
+# Управляется Ansible (роль mail). Локальный before-queue SMTP-мост входящей почты → HTTP webhook.
+[Unit]
+Description=infra inbound mail webhook bridge (127.0.0.1:10025)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=infra-mail-inbound
+Group=infra-mail-inbound
+ExecStart=/usr/local/sbin/infra-mail-inbound
+Restart=always
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

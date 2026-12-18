@@ -10,6 +10,8 @@
 
 ## Не выпущено
 
+- В роли `roles/mail` добавлен опциональный приём входящей почты в HTTP webhook (`mail.inbound.enabled: true`, по умолчанию выключен; `docs/mail.md`): Postfix на порту `25` с STARTTLS (автовыгрузка Let's Encrypt из Traefik `acme.json`), жёстким белым списком получателей на `RCPT TO` (с поддержкой plus-addressing `prefix+tag@domain` и wildcard `*@domain`, без open relay), лимитом размера (20 МБ), `anvil` rate-limit и защитой CrowdSec (`crowdsecurity/postfix`); непривилегированный before-queue мост `infra-mail-inbound` (`127.0.0.1:10025`) с проверкой SPF/DKIM и синхронной трансляцией HTTP-ответа (`2xx → 250`, `4xx → 550`, `5xx/таймаут → 451`) без хранения писем на диске; утилиты `project-mail-inbound-env` и `infra-mail inbound-test`, проверки в `preflight`, `health-check.sh` и `verify.yml`.
+
 ## v2.7.0 — 2026-12-06 — Опциональный исходящий SSH-туннель к внешнему шлюзу
 
 - Добавлена опциональная роль `roles/tunnel` (`tunnel.enabled: true` в `server.yml`, по умолчанию

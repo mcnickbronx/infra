@@ -1,0 +1,7 @@
+# Управляется Ansible (роль mail). Чтение журнала Postfix для защиты порта 25 через CrowdSec.
+source: journalctl
+journalctl_filter:
+  - "_SYSTEMD_UNIT=postfix@-.service"
+  - "_SYSTEMD_UNIT=postfix.service"
+labels:
+  type: syslog

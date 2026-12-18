@@ -1,0 +1,13 @@
+# Управляется Ansible (роль mail). Запрашивает и автоматически продлевает
+# Let's Encrypt сертификат для STARTTLS-домена {{ mail_inbound_tls_host }} через Traefik.
+# priority: 1 и уникальный путь гарантируют, что сайты на этом домене не затрагиваются,
+# а noop@internal никогда не возвращает 5xx в мониторинг.
+http:
+  routers:
+    infra-mail-inbound-tls:
+      rule: "Host(`{{ mail_inbound_tls_host }}`) && Path(`/.well-known/infra-mail-tls`)"
+      entryPoints: [websecure]
+      priority: 1
+      service: noop@internal
+      observability:
+        accessLogs: false

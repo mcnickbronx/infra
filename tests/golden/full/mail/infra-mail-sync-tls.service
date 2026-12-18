@@ -1,0 +1,8 @@
+# Управляется Ansible (роль mail). Выгрузка TLS-сертификата STARTTLS из Traefik acme.json.
+[Unit]
+Description=Sync STARTTLS certificate for Postfix from Traefik acme.json
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/infra-mail-sync-tls --reload

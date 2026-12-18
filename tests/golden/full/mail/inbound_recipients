@@ -1,0 +1,5 @@
+# Управляется Ansible (роль mail). Разрешённые получатели входящей почты (relay_recipient_maps).
+# Всё, что не совпало, Postfix отклоняет на этапе RCPT TO (550), без open relay и до приёма тела.
+/^in(\+[^@]+)?@in\.fixture\.test$/ OK
+/^bot@in\.fixture\.test$/ OK
+/^[^@]+@catch\.fixture\.test$/ OK

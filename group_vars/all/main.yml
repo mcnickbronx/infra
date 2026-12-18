@@ -129,6 +129,7 @@ restic_local_repo: /var/backups/restic  # бэкап на сервере (уро
 docker_remap_base: 100000               # root в контейнере = uid 100000 на хосте; не менять на работающем сервере
 access_web_port: 8099                   # страница ссылки доступа на 127.0.0.1 — снаружи только через Traefik
 access_max_open: 10                     # открытых по ссылке IP одновременно; новый вытесняет самый старый
+mail_inbound_port: 10025                # локальный SMTP-мост входящей почты (127.0.0.1, Postfix before-queue → webhook)
 
 # Проекты без root (rootless: true у проекта; экспериментально, README): у проекта свой пользователь
 # <проект>-run и свой Docker без root. Postgres контейнеры видят по адресу rootless_db_ip на

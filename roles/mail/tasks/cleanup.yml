@@ -10,12 +10,12 @@
 - name: Выключение служб и уборка правил почты
   when: mail_managed.stat.exists
   block:
-    - name: Службы Postfix и OpenDKIM остановлены и выключены
+    - name: Службы Postfix, OpenDKIM и входящей почты остановлены и выключены
       ansible.builtin.systemd:
         name: "{{ item }}"
         state: stopped
         enabled: false
-      loop: [postfix, opendkim]
+      loop: [postfix, opendkim, infra-mail-inbound.service, infra-mail-sync-tls.path]
       failed_when: false
 
     - name: Файрвол — правило порта 587 для 172.20.0.0/16 убрано
@@ -26,6 +26,13 @@
         proto: tcp
         delete: true
 
+    - name: Файрвол — правило порта 25 (входящая почта) убрано
+      community.general.ufw:
+        rule: allow
+        port: "25"
+        proto: tcp
+        delete: true
+
     - name: Файлы конфигурации и drop-in infra-mail убраны (ключи DKIM сохранены)
       ansible.builtin.file:
         path: "{{ item }}"
@@ -33,5 +40,12 @@
       loop:
         - /etc/infra-mail/config.json
         - /etc/infra-mail/projects.json
+        - /etc/infra-mail/inbound.json
+        - /etc/infra-mail/inbound-secrets.json
+        - /etc/postfix/inbound_recipients
+        - "{{ traefik_dir }}/dynamic/infra-mail-inbound.yml"
+        - /etc/crowdsec/acquis.d/postfix.yaml
         - /etc/systemd/system/postfix.service.d/10-infra-rootless.conf
-      notify: Reload systemd
+      notify:
+        - Reload systemd
+        - Restart crowdsec for mail

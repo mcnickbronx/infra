@@ -1,0 +1,490 @@
+#!/usr/bin/env python3
+"""Управляется Ansible (роль mail).
+
+Локальный before-queue SMTP-мост входящей почты (127.0.0.1:10025):
+принимает письма от Postfix (smtpd_proxy_filter с XFORWARD), проверяет SPF и DKIM,
+отправляет сырое .eml в HTTP webhook нужного маршрута и возвращает Postfix:
+  2xx       → 250 OK (письмо не сохраняется на диске)
+  4xx       → 550 Rejected
+  5xx/сбой  → 451 Temporary error (внешний почтовик повторит позже)
+"""
+from email.parser import BytesHeaderParser
+import ipaddress
+import json
+import logging
+import os
+import pathlib
+import re
+import signal
+import socket
+import socketserver
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+try:
+    import spf as pyspf
+except ImportError:  # pragma: no cover - на хосте ставится пакет python3-spf
+    pyspf = None
+
+try:
+    import dkim as dkimpy
+except ImportError:  # pragma: no cover - на хосте ставится пакет python3-dkim
+    dkimpy = None
+
+CONFIG_PATH = pathlib.Path(os.environ.get("INFRA_MAIL_INBOUND_CONFIG", "/etc/infra-mail/inbound.json"))
+SECRETS_PATH = pathlib.Path(os.environ.get("INFRA_MAIL_INBOUND_SECRETS", "/etc/infra-mail/inbound-secrets.json"))
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(levelname)s %(message)s",
+    stream=sys.stdout,
+)
+LOG = logging.getLogger("infra-mail-inbound")
+
+
+def sanitize_header_value(value: str) -> str:
+    return value.replace("\r", "").replace("\n", "").strip()
+
+
+def decode_xtext(value: str) -> str:
+    """Декодирует Postfix xtext (+XX) в параметрах XFORWARD."""
+    def _repl(match: re.Match[str]) -> str:
+        try:
+            return chr(int(match.group(1), 16))
+        except ValueError:
+            return match.group(0)
+
+    return re.sub(r"\+([0-9A-Fa-f]{2})", _repl, value)
+
+
+def parse_smtp_address(arg: str) -> tuple[str, dict[str, str]]:
+    """Извлекает адрес из MAIL FROM:<...> [PARAMS] / RCPT TO:<...> [PARAMS]."""
+    text = arg.strip()
+    m = re.match(r"^<([^<>]*)>(?:\s+(.*))?$", text)
+    if m:
+        addr = m.group(1).strip()
+        rest = (m.group(2) or "").strip()
+    else:
+        parts = text.split(None, 1)
+        addr = parts[0] if parts else ""
+        rest = parts[1] if len(parts) > 1 else ""
+    params: dict[str, str] = {}
+    for tok in rest.split():
+        if "=" in tok:
+            k, v = tok.split("=", 1)
+            params[k.upper()] = v
+    return sanitize_header_value(addr), params
+
+
+def match_route(recipient: str, routes: list[dict]) -> dict | None:
+    """Находит маршрут для получателя: exact → prefix+tag (при plus=true) → *@domain."""
+    addr = recipient.strip().lower()
+    if "@" not in addr:
+        return None
+    local, domain = addr.rsplit("@", 1)
+    if not local or not domain:
+        return None
+
+    # 1. Точное совпадение
+    for route in routes:
+        if route.get("to", "").lower() == addr:
+            return route
+
+    # 2. Plus-addressing (prefix+tag@domain)
+    if "+" in local:
+        base_local = local.split("+", 1)[0]
+        base_addr = f"{base_local}@{domain}"
+        for route in routes:
+            if route.get("plus", True) and route.get("to", "").lower() == base_addr:
+                return route
+
+    # 3. Catch-all по домену (*@domain)
+    wildcard = f"*@{domain}"
+    for route in routes:
+        if route.get("to", "").lower() == wildcard:
+            return route
+
+    return None
+
+
+def check_spf(client_ip: str, mail_from: str, client_helo: str) -> str:
+    if os.environ.get("INFRA_MAIL_INBOUND_SKIP_DNS") == "1":
+        return os.environ.get("INFRA_MAIL_INBOUND_MOCK_SPF", "none")
+    ip = client_ip.strip()
+    if ip.upper().startswith("IPV6:"):
+        ip = ip[5:]
+    if not ip:
+        return "none"
+    try:
+        parsed_ip = ipaddress.ip_address(ip)
+        if parsed_ip.is_loopback:
+            return "none"
+    except ValueError:
+        return "none"
+    if pyspf is None:
+        return "none"
+    try:
+        result, _ = pyspf.check2(i=ip, s=mail_from or "", h=client_helo or ip)
+        res = str(result or "none").strip().lower()
+        return res if res in {"pass", "fail", "softfail", "neutral", "none", "temperror", "permerror"} else "none"
+    except Exception as exc:  # noqa: BLE001
+        LOG.warning("spf check error ip=%s err=%s", ip, exc)
+        return "temperror"
+
+
+def check_dkim(raw_message: bytes) -> str:
+    if os.environ.get("INFRA_MAIL_INBOUND_SKIP_DNS") == "1":
+        return os.environ.get("INFRA_MAIL_INBOUND_MOCK_DKIM", "none")
+    try:
+        headers = BytesHeaderParser().parsebytes(raw_message, headersonly=True)
+        sigs = headers.get_all("DKIM-Signature") or []
+    except Exception:  # noqa: BLE001
+        sigs = []
+    if not sigs:
+        return "none"
+    if dkimpy is None:
+        return "none"
+
+    had_temperror = False
+    for idx in range(len(sigs)):
+        try:
+            d = dkimpy.DKIM(raw_message)
+            if d.verify(idx=idx):
+                return "pass"
+        except Exception as exc:  # noqa: BLE001
+            name = type(exc).__name__.lower()
+            if "timeout" in name or "dns" in name:
+                had_temperror = True
+    return "temperror" if had_temperror else "fail"
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Запрещает автоматические редиректы, чтобы X-Email-Webhook-Secret не утёк на другой хост."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+        return None
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
+
+
+def deliver_webhook(
+    *,
+    url: str,
+    secret: str,
+    envelope_from: str,
+    envelope_to: str,
+    spf_result: str,
+    dkim_result: str,
+    raw_message: bytes,
+    timeout: int,
+) -> tuple[str, int, str]:
+    """Отправляет .eml в webhook. Возвращает (action, http_status, detail)."""
+    req = urllib.request.Request(
+        url,
+        data=raw_message,
+        method="POST",
+        headers={
+            "Content-Type": "message/rfc822",
+            "User-Agent": "infra-mail-inbound/1.0",
+            "X-Email-Webhook-Secret": sanitize_header_value(secret),
+            "X-Envelope-From": sanitize_header_value(envelope_from),
+            "X-Envelope-To": sanitize_header_value(envelope_to),
+            "X-Email-Spf": sanitize_header_value(spf_result),
+            "X-Email-Dkim": sanitize_header_value(dkim_result),
+        },
+    )
+    try:
+        with _OPENER.open(req, timeout=timeout) as resp:
+            code = int(resp.getcode() or 0)
+            resp.read(4096)
+        if 200 <= code < 300:
+            return "accept", code, "ok"
+        if 400 <= code < 500:
+            return "reject", code, f"http {code}"
+        return "tempfail", code, f"http {code}"
+    except urllib.error.HTTPError as exc:
+        code = int(exc.code or 0)
+        try:
+            exc.read(4096)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            try:
+                exc.close()
+            except Exception:  # noqa: BLE001
+                pass
+        if 400 <= code < 500:
+            return "reject", code, f"http {code}"
+        return "tempfail", code, f"http {code}"
+    except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
+        return "tempfail", 0, str(exc)
+
+
+class ConfigStore:
+    """Читает inbound.json и inbound-secrets.json и перечитывает их при изменении mtime."""
+
+    def __init__(self, config_path: pathlib.Path, secrets_path: pathlib.Path):
+        self.config_path = config_path
+        self.secrets_path = secrets_path
+        self._lock = threading.Lock()
+        self._cfg_mtime = -1
+        self._sec_mtime = -1
+        self._cfg: dict = {}
+        self._secrets: dict[str, str] = {}
+
+    def get(self) -> tuple[dict, dict[str, str]]:
+        with self._lock:
+            cfg_m = self.config_path.stat().st_mtime_ns
+            if cfg_m != self._cfg_mtime:
+                self._cfg = json.loads(self.config_path.read_text(encoding="utf-8"))
+                self._cfg_mtime = cfg_m
+            if self.secrets_path.exists():
+                sec_m = self.secrets_path.stat().st_mtime_ns
+                if sec_m != self._sec_mtime:
+                    self._secrets = json.loads(self.secrets_path.read_text(encoding="utf-8"))
+                    self._sec_mtime = sec_m
+            else:
+                self._secrets = {}
+                self._sec_mtime = -1
+            return self._cfg, self._secrets
+
+
+class InboundSMTPServer(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def __init__(self, server_address: tuple[str, int], store: ConfigStore):
+        self.store = store
+        super().__init__(server_address, InboundSMTPHandler)
+
+
+class InboundSMTPHandler(socketserver.StreamRequestHandler):
+    def _send(self, line: str) -> None:
+        self.wfile.write((line + "\r\n").encode("ascii", errors="replace"))
+        self.wfile.flush()
+
+    def handle(self) -> None:
+        cfg, _ = self.server.store.get()
+        timeout_sec = max(30, int(cfg.get("webhook_timeout_sec", 25)) + 15)
+        self.connection.settimeout(timeout_sec)
+
+        client_ip = ""
+        client_helo = ""
+        mail_from: str | None = None
+        recipients: list[str] = []
+
+        self._send("220 infra-mail-inbound ESMTP")
+
+        while True:
+            try:
+                raw_line = self.rfile.readline(8192)
+            except (TimeoutError, socket.timeout, OSError):
+                break
+            if not raw_line:
+                break
+            line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+            if not line:
+                self._send("500 5.5.2 Empty command")
+                continue
+
+            parts = line.split(None, 1)
+            cmd = parts[0].upper()
+            arg = parts[1] if len(parts) > 1 else ""
+
+            cfg, secrets = self.server.store.get()
+            max_bytes = int(cfg.get("max_message_mb", 20)) * 1024 * 1024
+            routes = cfg.get("routes", [])
+
+            if cmd == "EHLO":
+                self._send("250-infra-mail-inbound")
+                self._send(f"250-SIZE {max_bytes}")
+                self._send("250-8BITMIME")
+                self._send("250 XFORWARD ADDR HELO NAME")
+            elif cmd == "HELO":
+                self._send("250 infra-mail-inbound")
+            elif cmd == "XFORWARD":
+                for tok in arg.split():
+                    if "=" not in tok:
+                        continue
+                    k, v = tok.split("=", 1)
+                    ku = k.upper()
+                    val = decode_xtext(v)
+                    if val == "[UNAVAILABLE]":
+                        val = ""
+                    if ku == "ADDR":
+                        client_ip = val
+                    elif ku == "HELO":
+                        client_helo = val
+                self._send("250 2.0.0 OK")
+            elif cmd == "MAIL" and arg.upper().startswith("FROM:"):
+                addr, params = parse_smtp_address(arg[5:])
+                if "SIZE" in params:
+                    try:
+                        if int(params["SIZE"]) > max_bytes:
+                            self._send("552 5.3.4 Message size exceeds fixed limit")
+                            continue
+                    except ValueError:
+                        pass
+                mail_from = addr
+                recipients = []
+                self._send("250 2.1.0 OK")
+            elif cmd == "RCPT" and arg.upper().startswith("TO:"):
+                if mail_from is None:
+                    self._send("503 5.5.1 Need MAIL command")
+                    continue
+                addr, _ = parse_smtp_address(arg[3:])
+                if match_route(addr, routes) is None:
+                    self._send("550 5.1.1 User unknown")
+                    continue
+                if addr.lower() not in [r.lower() for r in recipients]:
+                    recipients.append(addr)
+                self._send("250 2.1.5 OK")
+            elif cmd == "DATA":
+                if mail_from is None or not recipients:
+                    self._send("503 5.5.1 Need MAIL and RCPT commands")
+                    continue
+                self._send("354 End data with <CR><LF>.<CR><LF>")
+                chunks: list[bytes] = []
+                total = 0
+                oversized = False
+                hard_cap = max_bytes + 5 * 1024 * 1024
+                aborted = False
+                while True:
+                    try:
+                        dline = self.rfile.readline(65536)
+                    except (TimeoutError, socket.timeout, OSError):
+                        aborted = True
+                        break
+                    if not dline:
+                        aborted = True
+                        break
+                    if dline in (b".\r\n", b".\n"):
+                        break
+                    if dline.startswith(b".."):
+                        dline = dline[1:]
+                    total += len(dline)
+                    if total > max_bytes:
+                        oversized = True
+                        chunks.clear()
+                        if total > hard_cap:
+                            aborted = True
+                            break
+                    elif not oversized:
+                        chunks.append(dline)
+                if aborted:
+                    break
+                if oversized:
+                    LOG.warning("inbound reject oversized from=%s ip=%s size=%d limit=%d", mail_from, client_ip, total, max_bytes)
+                    mail_from = None
+                    recipients = []
+                    self._send("552 5.3.4 Message size exceeds fixed limit")
+                    continue
+
+                raw_msg = b"".join(chunks)
+                smtp_resp = self._dispatch(
+                    cfg=cfg,
+                    secrets=secrets,
+                    client_ip=client_ip,
+                    client_helo=client_helo,
+                    mail_from=mail_from,
+                    recipients=recipients,
+                    raw_msg=raw_msg,
+                )
+                mail_from = None
+                recipients = []
+                self._send(smtp_resp)
+            elif cmd == "RSET":
+                mail_from = None
+                recipients = []
+                self._send("250 2.0.0 OK")
+            elif cmd == "NOOP":
+                self._send("250 2.0.0 OK")
+            elif cmd == "QUIT":
+                self._send("221 2.0.0 Bye")
+                break
+            else:
+                self._send("502 5.5.2 Command not implemented")
+
+    def _dispatch(
+        self,
+        *,
+        cfg: dict,
+        secrets: dict[str, str],
+        client_ip: str,
+        client_helo: str,
+        mail_from: str,
+        recipients: list[str],
+        raw_msg: bytes,
+    ) -> str:
+        routes = cfg.get("routes", [])
+        timeout = int(cfg.get("webhook_timeout_sec", 25))
+        spf_res = check_spf(client_ip, mail_from, client_helo)
+        dkim_res = check_dkim(raw_msg)
+
+        actions: list[str] = []
+        for rcpt in recipients:
+            t0 = time.monotonic()
+            route = match_route(rcpt, routes)
+            if route is None:
+                actions.append("reject")
+                LOG.info("inbound route=- to=%s from=%s ip=%s size=%d spf=%s dkim=%s http=0 smtp=550 ms=0 detail=no-route",
+                         rcpt, mail_from, client_ip or "-", len(raw_msg), spf_res, dkim_res)
+                continue
+            rname = route["name"]
+            secret = secrets.get(rname, "")
+            if not secret:
+                actions.append("tempfail")
+                LOG.error("inbound route=%s to=%s from=%s ip=%s size=%d spf=%s dkim=%s http=0 smtp=451 ms=0 detail=missing-secret",
+                          rname, rcpt, mail_from, client_ip or "-", len(raw_msg), spf_res, dkim_res)
+                continue
+            action, http_code, detail = deliver_webhook(
+                url=route["url"],
+                secret=secret,
+                envelope_from=mail_from,
+                envelope_to=rcpt,
+                spf_result=spf_res,
+                dkim_result=dkim_res,
+                raw_message=raw_msg,
+                timeout=timeout,
+            )
+            elapsed_ms = int((time.monotonic() - t0) * 1000)
+            smtp_code = 250 if action == "accept" else (550 if action == "reject" else 451)
+            LOG.info(
+                "inbound route=%s to=%s from=%s ip=%s size=%d spf=%s dkim=%s http=%d smtp=%d ms=%d detail=%s",
+                rname, rcpt, mail_from, client_ip or "-", len(raw_msg), spf_res, dkim_res, http_code, smtp_code, elapsed_ms, detail,
+            )
+            actions.append(action)
+
+        if "tempfail" in actions:
+            return "451 4.7.1 Temporary webhook error"
+        if "accept" in actions:
+            return "250 2.0.0 OK"
+        return "550 5.7.1 Rejected by webhook"
+
+
+def main() -> int:
+    store = ConfigStore(CONFIG_PATH, SECRETS_PATH)
+    cfg, _ = store.get()
+    host = os.environ.get("INFRA_MAIL_INBOUND_HOST", "127.0.0.1")
+    port = int(os.environ.get("INFRA_MAIL_INBOUND_PORT", str(cfg.get("port", 10025))))
+    server = InboundSMTPServer((host, port), store)
+
+    def _stop(_signum, _frame):
+        threading.Thread(target=server.shutdown, daemon=True).start()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    LOG.info("listening on %s:%d (routes=%d)", host, port, len(cfg.get("routes", [])))
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

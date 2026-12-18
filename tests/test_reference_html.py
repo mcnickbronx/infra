@@ -50,6 +50,11 @@ class ReferenceHtml(unittest.TestCase):
     def test_valid_html_shell(self):
         self.assertIn("<!doctype html>", self.html.lower())
         self.assertIn("</html>", self.html.lower())
+        self.assertNotIn("<script", self.html.lower(), "docs/reference.html должен работать без JS")
+        ids = set(re.findall(r'\bid="([^"]+)"', self.html))
+        hrefs = set(re.findall(r'\bhref="#([^"]+)"', self.html))
+        self.assertTrue(hrefs, "в docs/reference.html должны быть якорные ссылки")
+        self.assertEqual(sorted(hrefs - ids), [], "битые якорные ссылки в docs/reference.html")
 
     def test_main_and_required_keys_documented(self):
         import yaml

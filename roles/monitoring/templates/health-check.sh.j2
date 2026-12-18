@@ -48,6 +48,8 @@ SERVER_IP={{ server_ips | first | default('127.0.0.1') }}
 # Страницы другого сервера (watch_sites в server.yml; формат проверил preflight): check_watch_sites
 WATCH_SITES=({{ watch_sites | map('quote') | join(' ') }})
 MAIL_ENABLED={{ 'true' if mail_enabled else 'false' }}
+MAIL_INBOUND_ENABLED={{ 'true' if mail_inbound_enabled else 'false' }}
+MAIL_INBOUND_PORT={{ mail_inbound_port }}
 MAIL_DEFERRED_DIR=${HEALTH_MAIL_DEFERRED_DIR:-/var/spool/postfix/deferred}
 TUNNEL_ENABLED={{ 'true' if tunnel_enabled else 'false' }}
 TUNNEL_PORTS=({{ tunnel_forwards | map(attribute='local_port') | list | join(' ') }})
@@ -373,15 +375,18 @@ check_rootless() {
   fi
 }
 
-# Почта (опциональный send-only релей, роль mail): службы postfix/opendkim, очередь deferred
-# и отсутствие открытых наружу портов 25/587. Адреса и темы писем в Telegram не попадают
+# Почта (роль mail): службы postfix/opendkim (и infra-mail-inbound при mail.inbound),
+# очередь deferred и контроль открытых портов 25/587. Адреса и темы писем в Telegram не попадают
 check_mail() {
   [ "$MAIL_ENABLED" = true ] || return 0
   local down="" deferred=0 old=0 open25 bad_ufw
   systemctl is-active -q postfix 2>/dev/null || down+="postfix, "
   systemctl is-active -q opendkim 2>/dev/null || down+="opendkim, "
+  if [ "${MAIL_INBOUND_ENABLED:-false}" = true ]; then
+    systemctl is-active -q infra-mail-inbound 2>/dev/null || down+="infra-mail-inbound, "
+  fi
   if [ -n "$down" ]; then
-    problem "Службы почты не работают: ${down%, }" "sudo infra-mail check; sudo journalctl -u postfix -u opendkim -n 30"
+    problem "Службы почты не работают: ${down%, }" "sudo infra-mail check; sudo journalctl -u postfix -u opendkim -u infra-mail-inbound -n 30"
   fi
   if [ -d "$MAIL_DEFERRED_DIR" ]; then
     deferred=$(find "$MAIL_DEFERRED_DIR" -type f 2>/dev/null | wc -l | tr -d ' ')
@@ -391,20 +396,41 @@ check_mail() {
     fi
   fi
   open25=$(ss -lntH '( sport = :25 )' 2>/dev/null | awk 'NF { print $4 }' | xargs)
-  if [ -n "$open25" ]; then
-    problem "Порт 25 открыт на приём ($open25) — send-only релей должен его закрывать" "sudo infra apply --tags mail"
-  fi
-  bad_ufw=$(ufw show added 2>/dev/null | awk '
-    /^ufw allow / {
-      sub(/^ufw allow /, "")
-      if ($0 ~ /from (172\.20\.0\.0\/16|127\.)/) next
-      if ($0 ~ /(^| )(25|587)(\/tcp)?( |$)/ || $0 ~ /(^| )port ([0-9,]*,)?(25|587)(,| |$)/) {
-        out = (out ? out "; " : "") $0
+  if [ "${MAIL_INBOUND_ENABLED:-false}" = true ]; then
+    if [ -z "$open25" ]; then
+      problem "Входящая почта: порт 25 не слушается" "sudo infra-mail check; sudo infra apply --tags mail"
+    fi
+    if ! ss -lntH "( sport = :${MAIL_INBOUND_PORT:-10025} )" 2>/dev/null | grep -q .; then
+      problem "Входящая почта: локальный мост infra-mail-inbound не слушает порт ${MAIL_INBOUND_PORT:-10025}" "sudo journalctl -u infra-mail-inbound -n 30"
+    fi
+    bad_ufw=$(ufw show added 2>/dev/null | awk '
+      /^ufw allow / {
+        sub(/^ufw allow /, "")
+        if ($0 ~ /from (172\.20\.0\.0\/16|127\.)/) next
+        if ($0 ~ /(^| )587(\/tcp)?( |$)/ || $0 ~ /(^| )port ([0-9,]*,)?587(,| |$)/) {
+          out = (out ? out "; " : "") $0
+        }
       }
-    }
-    END { print out }')
-  if [ -n "$bad_ufw" ]; then
-    problem "Почтовые порты 25/587 открыты в ufw снаружи: $bad_ufw" "Убрать: sudo ufw delete allow <правило>"
+      END { print out }')
+    if [ -n "$bad_ufw" ]; then
+      problem "Почтовый порт 587 открыт в ufw снаружи: $bad_ufw" "Убрать: sudo ufw delete allow <правило>"
+    fi
+  else
+    if [ -n "$open25" ]; then
+      problem "Порт 25 открыт на приём ($open25) — send-only релей должен его закрывать" "sudo infra apply --tags mail"
+    fi
+    bad_ufw=$(ufw show added 2>/dev/null | awk '
+      /^ufw allow / {
+        sub(/^ufw allow /, "")
+        if ($0 ~ /from (172\.20\.0\.0\/16|127\.)/) next
+        if ($0 ~ /(^| )(25|587)(\/tcp)?( |$)/ || $0 ~ /(^| )port ([0-9,]*,)?(25|587)(,| |$)/) {
+          out = (out ? out "; " : "") $0
+        }
+      }
+      END { print out }')
+    if [ -n "$bad_ufw" ]; then
+      problem "Почтовые порты 25/587 открыты в ufw снаружи: $bad_ufw" "Убрать: sudo ufw delete allow <правило>"
+    fi
   fi
 }
 

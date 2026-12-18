@@ -129,14 +129,26 @@ projects:
 # Только адреса, IPv4 и IPv6; не задано — DNS от хостера, как есть
 # dns_servers: [192.0.2.53, 198.51.100.53]
 
-# --- Почта: опциональный send-only релей (Postfix + OpenDKIM, docs/mail.md) ---
-# По умолчанию выключена (ничего не ставится). Входящую почту не принимает (порт 25 закрыт);
+# --- Почта: опциональный send-only релей (Postfix + OpenDKIM) и входящая в webhook (docs/mail.md) ---
+# По умолчанию выключена (ничего не ставится). Входящий порт 25 закрыт, пока не задан inbound.enabled: true;
 # проекты с блоком mail: отправляют через локальный порт 587 со своим SASL-паролем.
 # mail:
 #   enabled: true
 #   hostname: example.ru          # HELO/EHLO, совпадает с PTR и A-записью сервера
 #   dkim_selector: infra          # селектор DKIM (по умолчанию infra)
-#   rate_limit_per_min: 60        # лимит писем в минуту (по умолчанию 60)
+#   rate_limit_per_min: 60        # лимит исходящих писем в минуту (по умолчанию 60)
+#   # inbound:                    # опциональный приём входящей почты на порт 25 → HTTP webhook (без ящиков)
+#   #   enabled: true
+#   #   tls_host: in.example.ru   # домен STARTTLS-сертификата (по умолчанию первый домен из routes)
+#   #   max_message_mb: 20        # лимит размера входящего письма, 1..50 (по умолчанию 20)
+#   #   rate_limit_per_min: 30    # лимит входящих писем/мин с одного IP, 1..1000 (по умолчанию 30)
+#   #   webhook_timeout_sec: 25   # таймаут POST в webhook, 5..60 (по умолчанию 25)
+#   #   routes:
+#   #     - name: shop_in         # секрет mail_inbound_secret_shop_in создаётся в secrets.yml
+#   #       to: in@in.example.ru  # адрес (плюс-теги in+*@ включены по умолчанию) или *@in.example.ru
+#   #       url: https://back.example.ru/api/email/webhook
+#   #       project: shop         # опционально: для sudo project-mail-inbound-env shop
+#   #       plus: true            # опционально (по умолчанию true): принимать prefix+tag@domain
 
 # --- Исходящий SSH-туннель к внешнему шлюзу (опционально, docs/tunnel.md) ---
 # По умолчанию выключен (ничего не ставится). Держит постоянный SSH-туннель (служба infra-tunnel)

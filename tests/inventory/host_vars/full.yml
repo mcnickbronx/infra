@@ -12,6 +12,25 @@ mail:
   hostname: mail.fixture.test
   dkim_selector: infra
   rate_limit_per_min: 60
+  inbound:
+    enabled: true
+    tls_host: in.fixture.test
+    max_message_mb: 20
+    rate_limit_per_min: 30
+    webhook_timeout_sec: 25
+    routes:
+      - name: shop_in
+        to: in@in.fixture.test
+        url: https://shop.fixture.test/api/email/webhook
+        project: shop
+      - name: lab_exact
+        to: bot@in.fixture.test
+        url: https://lab.fixture.test/api/email/webhook
+        project: lab
+        plus: false
+      - name: catchall_in
+        to: "*@catch.fixture.test"
+        url: https://shop.fixture.test/api/email/catchall
 tunnel:
   enabled: true
   host: 203.0.113.50

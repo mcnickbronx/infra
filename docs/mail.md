@@ -111,6 +111,61 @@ sudo infra-mail queue                       # очередь Postfix (flush — 
 
 ### Автоматический мониторинг (`health-check.sh`)
 При `mail.enabled: true` каждые 10 минут проверяются:
-- активность служб `postfix` и `opendkim`;
+- активность служб `postfix` и `opendkim` (и `infra-mail-inbound` при `mail.inbound.enabled: true`);
 - отложенная очередь `/var/spool/postfix/deferred` (тревога при `> 20` писем или письмах старше 30 минут; адреса и темы писем в Telegram не попадают);
-- отсутствие слушателя на порту `25` и открытых снаружи правил UFW на `25`/`587`.
+- без `mail.inbound`: отсутствие слушателя на порту `25` и открытых снаружи правил UFW на `25`/`587`;
+- при `mail.inbound.enabled: true`: активность порта `25` и локального моста `127.0.0.1:10025`, а также закрытость порта `587` в UFW снаружи.
+
+---
+
+## 6. Опциональный приём входящей почты в HTTP webhook (`mail.inbound`)
+
+По умолчанию выключен (`mail.inbound.enabled: false`). Позволяет принимать входящие письма на порту `25` для любых доменов/поддоменов и нескольких проектов на одном сервере **без почтовых ящиков, IMAP и хранения писем на диске**: принял → проверил SPF/DKIM → отправил сырое `.eml` в HTTP webhook нужного маршрута → удалил. Исходящая почта (`587`, OpenDKIM) при этом не затрагивается.
+
+### Как это работает
+1. **Postfix (`smtp inet`, порт `25`)** принимает соединение с **STARTTLS** (сертификат Let's Encrypt для `tls_host` автоматически выгружается из Traefik `acme.json` скриптом `infra-mail-sync-tls` и обновляется по `infra-mail-sync-tls.path`; до настройки DNS используется временный self-signed).
+2. **Защита на входе (без open relay):**
+   - `relay_domains` и `relay_recipient_maps` (`pcre:/etc/postfix/inbound_recipients`) отбивают все неразрешённые домены и адреса сразу на этапе `RCPT TO` (`550`), до передачи тела письма;
+   - `disable_vrfy_command = yes`, проверка HELO/отправителя, `reject_unauth_pipelining`, `anvil`-лимиты соединений/писем с одного IP, лимит ошибок на сессию (`smtpd_hard_error_limit = 5`), лимит `maxproc = 20` и лимит размера письма (`max_message_mb`, по умолчанию `20` МБ);
+   - если установлен CrowdSec, подключается коллекция `crowdsecurity/postfix` и источник `/etc/crowdsec/acquis.d/postfix.yaml` для автобана атакующих в файрволе.
+3. **Before-queue мост `infra-mail-inbound` (`127.0.0.1:10025`):**
+   - работает от непривилегированного пользователя `infra-mail-inbound` без доступа к `/etc/infra/secrets.yml` (читает только `/etc/infra-mail/inbound.json` и `/etc/infra-mail/inbound-secrets.json`, `0640 root:infra-mail-inbound`);
+   - получает реальный IP и HELO отправителя от Postfix через `XFORWARD`, проверяет **SPF** (`python3-spf`) и **DKIM** (`python3-dkim`);
+   - синхронно отправляет `POST <url>` с `Content-Type: message/rfc822` (сырое `.eml` в теле) и заголовками:
+     - `X-Email-Webhook-Secret` — секрет маршрута (`mail_inbound_secret_<name>` из `/etc/infra/secrets.yml`);
+     - `X-Envelope-From` и `X-Envelope-To` — SMTP-адреса отправителя и получателя;
+     - `X-Email-Spf` и `X-Email-Dkim` — результаты проверки (`pass`, `fail`, `softfail`, `neutral`, `none`, `temperror`, `permerror`);
+   - транслирует HTTP-код обратно в SMTP: `2xx` → `250 OK` (письмо не сохраняется на диск), `4xx` → `550`, `5xx`/таймаут → `451` (внешний почтовик повторит доставку позже, без backscatter-баунсов).
+
+### Конфигурация в `/etc/infra/server.yml`
+
+```yaml
+mail:
+  enabled: true
+  hostname: example.ru
+  inbound:
+    enabled: true
+    tls_host: in.example.ru         # опционально: домен сертификата STARTTLS (по умолчанию 1-й домен routes)
+    max_message_mb: 20              # 1..50 (по умолчанию 20)
+    rate_limit_per_min: 30          # 1..1000 писем/мин с одного IP (по умолчанию 30)
+    webhook_timeout_sec: 25         # 5..60 с (по умолчанию 25)
+    routes:
+      - name: app_prod              # секрет mail_inbound_secret_app_prod создаётся автоматически
+        to: in@in.example.ru        # принимает in@ и in+*@ (при plus: true, по умолчанию true); или *@in.example.ru
+        url: https://back.example.ru/api/email/webhook
+        project: app_back           # опционально: для выдачи секрета через project-mail-inbound-env
+      - name: app_dev
+        to: dev@in.example.ru
+        url: https://back-dev.example.ru/api/email/webhook
+        project: app_back_dev
+```
+
+### Команды для входящей почты
+
+```bash
+sudo infra-mail dns                                      # покажет A и MX для поддомена/доменов inbound
+sudo infra-mail check                                    # проверит службы, порт 25, UFW, STARTTLS-сертификат и MX/A
+sudo project-mail-inbound-env <проект> [маршрут] [VAR]   # запишет EMAIL_WEBHOOK_SECRET в .env проекта
+sudo infra-mail inbound-test <маршрут> [от_кого@domain]  # прогонит тестовое письмо через Postfix :25 → webhook
+sudo journalctl -u infra-mail-inbound -n 30 --no-pager   # журнал доставок (без тел писем и без секретов)
+```

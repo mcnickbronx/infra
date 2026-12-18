@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Управляется Ansible (роль mail).
+
+Синхронизирует TLS-сертификат для STARTTLS на порту 25 (Postfix)
+из Traefik acme.json (/srv/infra/traefik/acme/acme.json) в /etc/infra-mail/tls/.
+Если сертификат Let's Encrypt для tls_host ещё не выпущен (например, DNS ещё не прописан),
+создаёт временный self-signed сертификат, чтобы Postfix стартовал с STARTTLS сразу.
+Как только Traefik обновит acme.json, infra-mail-sync-tls.path заменит его на Let's Encrypt.
+
+Аргументы:
+  --check   только проверить, нужно ли обновление (exit 0 = OK, exit 1 = CHANGED)
+  --reload  после обновления выполнить systemctl reload postfix
+"""
+import base64
+import grp
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+MAIL_DIR = pathlib.Path(os.environ.get("INFRA_MAIL_DIR", "/etc/infra-mail"))
+TLS_DIR = pathlib.Path(os.environ.get("INFRA_MAIL_TLS_DIR", "/etc/infra-mail/tls"))
+ACME_PATH = pathlib.Path(os.environ.get("INFRA_TRAEFIK_ACME", "/srv/infra/traefik/acme/acme.json"))
+POSTFIX_GROUP = os.environ.get("INFRA_POSTFIX_GROUP", "postfix")
+
+
+def find_acme_cert(acme_path: pathlib.Path, host: str) -> tuple[bytes, bytes] | None:
+    if not acme_path.exists():
+        return None
+    try:
+        data = json.loads(acme_path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+    target = host.strip().lower()
+    if not isinstance(data, dict):
+        return None
+    for resolver in data.values():
+        if not isinstance(resolver, dict):
+            continue
+        certs = resolver.get("Certificates") or []
+        for item in certs:
+            if not isinstance(item, dict):
+                continue
+            dom = item.get("domain") or {}
+            names = []
+            if isinstance(dom.get("main"), str):
+                names.append(dom["main"].lower())
+            for san in dom.get("sans") or []:
+                if isinstance(san, str):
+                    names.append(san.lower())
+            if target in names:
+                cert_b64 = item.get("certificate") or ""
+                key_b64 = item.get("key") or ""
+                if cert_b64 and key_b64:
+                    return base64.b64decode(cert_b64), base64.b64decode(key_b64)
+    return None
+
+
+def write_atomic(path: pathlib.Path, content: bytes, mode: int, group_name: str = "") -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    try:
+        os.write(fd, content)
+    finally:
+        os.close(fd)
+    os.chmod(tmp, mode)
+    if group_name:
+        gid = grp.getgrnam(group_name).gr_gid
+        os.chown(tmp, 0, gid)
+    os.replace(tmp, path)
+
+
+def main() -> int:
+    args = set(sys.argv[1:])
+    check_only = "--check" in args
+    do_reload = "--reload" in args
+
+    cfg_path = MAIL_DIR / "inbound.json"
+    if not cfg_path.exists():
+        print("OK")
+        return 0
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    tls_host = str(cfg.get("tls_host") or "").strip().lower()
+    if not tls_host:
+        sys.stderr.write("infra-mail-sync-tls: не задан tls_host в inbound.json\n")
+        return 2
+
+    cert_path = TLS_DIR / "fullchain.pem"
+    key_path = TLS_DIR / "privkey.pem"
+    src_path = TLS_DIR / "source"
+
+    acme_pair = find_acme_cert(ACME_PATH, tls_host)
+    if acme_pair is not None:
+        cert_bytes, key_bytes = acme_pair
+        same = (
+            cert_path.exists()
+            and key_path.exists()
+            and cert_path.read_bytes() == cert_bytes
+            and key_path.read_bytes() == key_bytes
+            and (key_path.stat().st_mode & 0o777) == 0o640
+            and (src_path.exists() and src_path.read_text(encoding="utf-8").strip() == "letsencrypt")
+        )
+        if same:
+            print("OK")
+            return 0
+        if check_only:
+            print("CHANGED")
+            return 1
+        TLS_DIR.mkdir(parents=True, exist_ok=True)
+        write_atomic(cert_path, cert_bytes, 0o644)
+        write_atomic(key_path, key_bytes, 0o640, POSTFIX_GROUP)
+        write_atomic(src_path, b"letsencrypt\n", 0o644)
+        if do_reload:
+            subprocess.run(["systemctl", "reload", "postfix"], check=False, capture_output=True)
+        print("CHANGED")
+        return 0
+
+    # Сертификата в acme.json ещё нет — если уже есть локальный (self-signed), оставляем
+    if cert_path.exists() and key_path.exists():
+        print("OK")
+        return 0
+    if check_only:
+        print("CHANGED")
+        return 1
+
+    TLS_DIR.mkdir(parents=True, exist_ok=True)
+    tmp_cert = TLS_DIR / "fullchain.pem.tmp"
+    tmp_key = TLS_DIR / "privkey.pem.tmp"
+    res = subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-sha256",
+            "-days",
+            "365",
+            "-subj",
+            f"/CN={tls_host}",
+            "-keyout",
+            str(tmp_key),
+            "-out",
+            str(tmp_cert),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        sys.stderr.write(f"infra-mail-sync-tls: ошибка openssl: {res.stderr.strip()}\n")
+        return 2
+    os.chmod(tmp_cert, 0o644)
+    os.chmod(tmp_key, 0o640)
+    if POSTFIX_GROUP:
+        gid = grp.getgrnam(POSTFIX_GROUP).gr_gid
+        os.chown(tmp_key, 0, gid)
+    os.replace(tmp_cert, cert_path)
+    os.replace(tmp_key, key_path)
+    write_atomic(src_path, b"self-signed\n", 0o644)
+    if do_reload:
+        subprocess.run(["systemctl", "reload", "postfix"], check=False, capture_output=True)
+    print("CHANGED")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

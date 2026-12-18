@@ -23,6 +23,16 @@
       - bind9-dnsutils
     state: present
 
+- name: Пакеты проверки SPF и DKIM для входящей почты (mail.inbound)
+  ansible.builtin.apt:
+    name:
+      - python3-spf
+      - python3-dkim
+      - python3-dnspython
+      - openssl
+    state: present
+  when: mail_inbound_enabled
+
 # ---------- Метаданные для скриптов (project-mail-env, infra-mail, infra status, infra-menu) ----------
 - name: Папки настроек и состояния почты
   ansible.builtin.file:
@@ -226,7 +236,199 @@
     delete: true
   when: not mail_has_rootful_projects
 
-# ---------- Службы ----------
+# ---------- Входящая почта в HTTP webhook (mail.inbound) ----------
+- name: Настройка входящей почты (порт 25 → infra-mail-inbound → webhook)
+  when: mail_inbound_enabled
+  block:
+    - name: Системный пользователь infra-mail-inbound (без shell и прав на секреты сервера)
+      ansible.builtin.user:
+        name: infra-mail-inbound
+        system: true
+        shell: /usr/sbin/nologin
+        create_home: false
+        home: /nonexistent
+
+    - name: Папка TLS-сертификата для STARTTLS (/etc/infra-mail/tls)
+      ansible.builtin.file:
+        path: /etc/infra-mail/tls
+        state: directory
+        owner: root
+        group: postfix
+        mode: "0750"
+
+    - name: Скрипты входящей почты (infra-mail-inbound, sync-inbound, sync-tls, project-mail-inbound-env)
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - { src: infra-mail-inbound, dest: /usr/local/sbin/infra-mail-inbound }
+        - { src: infra-mail-sync-inbound, dest: /usr/local/sbin/infra-mail-sync-inbound }
+        - { src: infra-mail-sync-tls, dest: /usr/local/sbin/infra-mail-sync-tls }
+        - { src: project-mail-inbound-env, dest: /usr/local/bin/project-mail-inbound-env }
+      loop_control:
+        label: "{{ item.dest }}"
+      notify: Restart infra-mail-inbound
+
+    - name: Конфигурация маршрутов и таблицы получателей входящей почты
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - { src: inbound.json.j2, dest: /etc/infra-mail/inbound.json }
+        - { src: inbound_recipients.j2, dest: /etc/postfix/inbound_recipients }
+      loop_control:
+        label: "{{ item.dest }}"
+      notify:
+        - Restart infra-mail-inbound
+        - Restart postfix
+
+    - name: Юниты systemd для infra-mail-inbound и синхронизации TLS
+      ansible.builtin.template:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - { src: infra-mail-inbound.service.j2, dest: /etc/systemd/system/infra-mail-inbound.service }
+        - { src: infra-mail-sync-tls.service.j2, dest: /etc/systemd/system/infra-mail-sync-tls.service }
+        - { src: infra-mail-sync-tls.path.j2, dest: /etc/systemd/system/infra-mail-sync-tls.path }
+      loop_control:
+        label: "{{ item.dest }}"
+      notify:
+        - Reload systemd
+        - Restart infra-mail-inbound
+
+    - name: Динамический роутер Traefik для выпуска Let's Encrypt сертификата STARTTLS
+      ansible.builtin.template:
+        src: traefik-mail-inbound.yml.j2
+        dest: "{{ traefik_dir }}/dynamic/infra-mail-inbound.yml"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Скрипт синхронизации секретов входящей почты уже установлен
+      ansible.builtin.stat:
+        path: /usr/local/sbin/infra-mail-sync-inbound
+      register: mail_inbound_sync_bin
+      check_mode: false
+
+    - name: Секреты маршрутов входящей почты (/etc/infra-mail/inbound-secrets.json)
+      ansible.builtin.command:
+        argv: "{{ ['/usr/local/sbin/infra-mail-sync-inbound'] + (['--check'] if ansible_check_mode else []) }}"
+      register: mail_inbound_sec_sync
+      changed_when: "'CHANGED' in mail_inbound_sec_sync.stdout"
+      failed_when: mail_inbound_sec_sync.rc not in [0, 1] or (mail_inbound_sec_sync.rc == 1 and not ansible_check_mode)
+      check_mode: false
+      when: not ansible_check_mode or mail_inbound_sync_bin.stat.exists
+      notify: Restart infra-mail-inbound
+
+    - name: Скрипт синхронизации TLS уже установлен
+      ansible.builtin.stat:
+        path: /usr/local/sbin/infra-mail-sync-tls
+      register: mail_tls_sync_bin
+      check_mode: false
+
+    - name: TLS-сертификат для STARTTLS на порту 25 (/etc/infra-mail/tls)
+      ansible.builtin.command:
+        argv: "{{ ['/usr/local/sbin/infra-mail-sync-tls'] + (['--check'] if ansible_check_mode else []) }}"
+      register: mail_tls_sync
+      changed_when: "'CHANGED' in mail_tls_sync.stdout"
+      failed_when: mail_tls_sync.rc not in [0, 1] or (mail_tls_sync.rc == 1 and not ansible_check_mode)
+      check_mode: false
+      when: not ansible_check_mode or mail_tls_sync_bin.stat.exists
+      notify: Restart postfix
+
+    - name: Файрвол — порт 25 открыт для входящей почты (mail.inbound)
+      community.general.ufw:
+        rule: allow
+        port: "25"
+        proto: tcp
+        comment: infra-mail-inbound
+
+    - name: Установлен ли CrowdSec для защиты порта 25
+      ansible.builtin.stat:
+        path: /usr/bin/cscli
+      register: mail_cscli
+      check_mode: false
+
+    - name: Коллекция CrowdSec для Postfix (защита от перебора и спама на порту 25)
+      ansible.builtin.command: cscli collections install crowdsecurity/postfix
+      args:
+        creates: /etc/crowdsec/collections/postfix.yaml
+      when: mail_cscli.stat.exists and not ansible_check_mode
+      register: mail_cs_postfix
+      failed_when: false
+      notify: Restart crowdsec for mail
+
+    - name: Источник журнала Postfix в CrowdSec
+      ansible.builtin.template:
+        src: crowdsec-postfix.yaml.j2
+        dest: /etc/crowdsec/acquis.d/postfix.yaml
+        owner: root
+        group: root
+        mode: "0644"
+      when: mail_cscli.stat.exists
+      notify: Restart crowdsec for mail
+
+    - name: Службы входящей почты (infra-mail-inbound и infra-mail-sync-tls.path) запущены
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+        daemon_reload: true
+      loop: [infra-mail-inbound.service, infra-mail-sync-tls.path]
+      when: not ansible_check_mode
+
+- name: Выключение входящей почты, если ранее была включена (mail.inbound.enabled=false)
+  when: not mail_inbound_enabled
+  block:
+    - name: Включалась ли ранее входящая почта
+      ansible.builtin.stat:
+        path: /etc/infra-mail/inbound.json
+      register: mail_inbound_managed
+      check_mode: false
+
+    - name: Уборка служб, правил UFW и файлов входящей почты
+      when: mail_inbound_managed.stat.exists
+      block:
+        - name: Службы входящей почты остановлены и выключены
+          ansible.builtin.systemd:
+            name: "{{ item }}"
+            state: stopped
+            enabled: false
+          loop: [infra-mail-inbound.service, infra-mail-sync-tls.path]
+          failed_when: false
+          when: not ansible_check_mode
+
+        - name: Файрвол — правило порта 25 убрано
+          community.general.ufw:
+            rule: allow
+            port: "25"
+            proto: tcp
+            delete: true
+
+        - name: Файлы конфигурации входящей почты удалены
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - /etc/infra-mail/inbound.json
+            - /etc/infra-mail/inbound-secrets.json
+            - /etc/postfix/inbound_recipients
+            - "{{ traefik_dir }}/dynamic/infra-mail-inbound.yml"
+            - /etc/crowdsec/acquis.d/postfix.yaml
+          notify:
+            - Restart postfix
+            - Restart crowdsec for mail
+
+# ---------- Службы OpenDKIM и Postfix (после inbound_recipients и TLS, чтобы старт был чистым) ----------
 - name: Службы OpenDKIM и Postfix запущены
   ansible.builtin.systemd:
     name: "{{ item }}"

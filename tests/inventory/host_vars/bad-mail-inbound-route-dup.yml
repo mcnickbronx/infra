@@ -1,0 +1,13 @@
+expect_error: "должны быть уникальными"
+mail:
+  enabled: true
+  hostname: mail.fixture.test
+  inbound:
+    enabled: true
+    routes:
+      - name: prod
+        to: in@in.fixture.test
+        url: https://shop.fixture.test/webhook
+      - name: dev
+        to: IN@in.fixture.test
+        url: https://shop.fixture.test/webhook-dev

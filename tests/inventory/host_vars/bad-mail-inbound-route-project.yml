@@ -1,0 +1,11 @@
+expect_error: "имя существующего проекта"
+mail:
+  enabled: true
+  hostname: mail.fixture.test
+  inbound:
+    enabled: true
+    routes:
+      - name: prod
+        to: in@in.fixture.test
+        url: https://shop.fixture.test/webhook
+        project: unknown_proj

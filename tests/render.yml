@@ -43,6 +43,13 @@
       - mail/config.json
       - mail/projects.json
       - mail/postfix-rootless.conf
+      - mail/inbound.json
+      - mail/inbound_recipients
+      - mail/infra-mail-inbound.service
+      - mail/infra-mail-sync-tls.service
+      - mail/infra-mail-sync-tls.path
+      - mail/traefik-mail-inbound.yml
+      - mail/crowdsec-postfix.yaml
       - tunnel/infra-tunnel.service
       - tunnel/config.json
       - tunnel/known_hosts
@@ -76,6 +83,14 @@
       mail_project_info: "{{ mail_project_info }}"
       mail_has_rootful_projects: "{{ mail_has_rootful_projects }}"
       mail_has_rootless_projects: "{{ mail_has_rootless_projects }}"
+      mail_inbound_enabled: "{{ mail_inbound_enabled }}"
+      mail_inbound_port: "{{ mail_inbound_port }}"
+      mail_inbound_tls_host: "{{ mail_inbound_tls_host }}"
+      mail_inbound_max_message_mb: "{{ mail_inbound_max_message_mb }}"
+      mail_inbound_rate_limit_per_min: "{{ mail_inbound_rate_limit_per_min }}"
+      mail_inbound_webhook_timeout_sec: "{{ mail_inbound_webhook_timeout_sec }}"
+      mail_inbound_domains: "{{ mail_inbound_domains }}"
+      mail_inbound_routes: "{{ mail_inbound_routes }}"
       tunnel_enabled: "{{ tunnel_enabled }}"
       tunnel_host: "{{ tunnel_host }}"
       tunnel_port: "{{ tunnel_port }}"
